@@ -14,7 +14,7 @@ spring:
 
   # Configuration Base de données
   datasource:
-    url: jdbc:postgresql://localhost:5432/mbep
+    url: jdbc:postgresql://localhost:5432/pokiboo
     username: marcolivierbayala
     password: 
 
