@@ -1,10 +1,9 @@
 spring:
-  # Configuration Mail (Syntaxe unifiée et robuste)
   mail:
     host: smtp.gmail.com
     port: 587
-    username: bayala.m.olivier@gmail.com
-    password: ppmygriyekevyoh
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
@@ -12,31 +11,27 @@ spring:
       mail.smtp.ssl.trust: smtp.gmail.com
     default-encoding: UTF-8
 
-  # Configuration Base de données
   datasource:
-    url: jdbc:postgresql://localhost:5432/pokiboo
-    username: marcolivierbayala
-    password: 
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/pokiboo}
+    username: ${DB_USER:marcolivierbayala}
+    password: ${DB_PASSWORD:}
 
-  # Configuration JPA / Hibernate
   jpa:
-    defer-datasource-initialization: true 
+    defer-datasource-initialization: true
     database-platform: org.hibernate.dialect.PostgreSQLDialect
-    show-sql: true
+    show-sql: ${SHOW_SQL:true}
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${DDL_AUTO:update}
     properties:
       hibernate:
-        globally_quoted_identifiers: false 
+        globally_quoted_identifiers: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
 
-  # Initialisation SQL
   sql:
     init:
       mode: always
 
-  # Configuration Upload et Web
   servlet:
     multipart:
       enabled: true
@@ -47,35 +42,28 @@ spring:
     async:
       request-timeout: 3600000
 
-# Configuration des Logs (Capture et affichage des erreurs de désérialisation JSON / HTTP 400)
 logging:
   level:
-    org.springframework.web: DEBUG
-    org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor: TRACE
-    org.springframework.web.bind.MissingServletRequestParameterException: TRACE
-    org.springframework.http.converter.HttpMessageNotReadableException: TRACE
+    org.springframework.web: ${LOG_LEVEL:DEBUG}
 
-# Configuration Serveur
 server:
   address: 0.0.0.0
   port: 8080
 
-# Management Actuator
 management:
   endpoints:
     web:
       exposure:
-        include: "*"
+        include: ${ACTUATOR_EXPOSURE:health,info}
   health:
     mail:
       enabled: false
 
-# Propriétés personnalisées
 app:
   default-user:
     name: Admin
     email: admin@admin.com
     phone: "76174849"
-    password: test
+    password: ${ADMIN_PASSWORD:test}
     profile: administrateur
     structure: DEFAULT
