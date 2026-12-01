@@ -1,6 +1,8 @@
 package io.c4us.masterbackend.exception;
 
 import jakarta.persistence.EntityNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -13,6 +15,8 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // 1. Quotas explicites d'utilisateurs/licences (QuotaExceededException)
     @ExceptionHandler(QuotaExceededException.class)
@@ -35,7 +39,7 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", ex.getMessage());
     }
 
-    // 4. Arguments invalides (Ex: quantité <= 0 dans le stock)
+    // 4. Arguments invalides (Ex: quantité <= 0 dans le stock, formation inconnue)
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException ex) {
         return buildResponse(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", ex.getMessage());
@@ -44,14 +48,20 @@ public class GlobalExceptionHandler {
     // 5. Validation des annotations DTO (@Valid, @NotBlank, etc.)
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidationException(MethodArgumentNotValidException ex) {
-        String firstError = ex.getBindingResult().getAllErrors().isEmpty() 
-            ? "Données de formulaire invalides." 
+        String firstError = ex.getBindingResult().getAllErrors().isEmpty()
+            ? "Données de formulaire invalides."
             : ex.getBindingResult().getAllErrors().get(0).getDefaultMessage();
-            
+
         return buildResponse(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", firstError);
     }
 
-    // 6. RuntimeExceptions générales (Doublons Email/Téléphone, "Category Not found", "Structure introuvable")
+    // 6. Conflit : ressource déjà existante (ex: email déjà inscrit à la formation)
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleConflictException(ConflictException ex) {
+        return buildResponse(HttpStatus.CONFLICT, "ALREADY_REGISTERED", ex.getMessage());
+    }
+
+    // 7. RuntimeExceptions générales (Doublons Email/Téléphone, "Category Not found", "Structure introuvable")
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, Object>> handleRuntimeException(RuntimeException ex) {
         String message = ex.getMessage() != null ? ex.getMessage() : "Erreur métier lors du traitement.";
@@ -69,11 +79,13 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, code, message);
     }
 
-    // 7. Catch-all pour erreurs serveur non contrôlées (HTTP 500)
+    // 8. Catch-all pour erreurs serveur non contrôlées (HTTP 500)
+    //    Le détail reste dans les logs, le client reçoit un message générique.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneralException(Exception ex) {
-        String message = ex.getMessage() != null ? ex.getMessage() : "Une erreur interne s'est produite.";
-        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", message);
+        log.error("Erreur interne non gérée", ex);
+        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+                "Une erreur interne s'est produite.");
     }
 
     // Centralisation du format de réponse JSON

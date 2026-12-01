@@ -15,3 +15,9 @@ VALUES
  true, 999, 10000, 30, true, true, true, true, 999, 999,3)
 
 ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO formation (code, titre, description) VALUES
+ ('FONDAMENTAUX', 'Fondamentaux', 'Plateforme CommCareHQ, première application, application mobile CommCare'),
+ ('CONCEPTION_AVANCEE', 'Conception Avancée', 'Logique conditionnelle, gestion des cas et workflows, groupes et répétitions'),
+ ('DEPLOIEMENT_ANALYSE', 'Déploiement et Analyse', 'Gestion des utilisateurs, validation des données, visualisation et outils BI')
+ON CONFLICT (code) DO NOTHING;
