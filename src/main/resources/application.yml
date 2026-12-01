@@ -63,10 +63,13 @@ management:
       enabled: false
 
 app:
+  admin-token: ${ADMIN_API_TOKEN:}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
   default-user:
     name: Admin
     email: admin@admin.com
     phone: "76174849"
     password: ${ADMIN_PASSWORD:test}
     profile: administrateur
-    structure: DEFAUL
+    structure: DEFAULT
