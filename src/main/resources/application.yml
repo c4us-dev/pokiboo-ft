@@ -64,6 +64,17 @@ management:
 
 app:
   admin-token: ${ADMIN_API_TOKEN:}
+  # --- Espace SaaS ---
+  jwt:
+    secret: ${JWT_SECRET:}            # 32 caractères minimum en production
+    duree-heures: ${JWT_DUREE_HEURES:8}
+  superadmin:
+    email: ${SUPERADMIN_EMAIL:}
+    password: ${SUPERADMIN_PASSWORD:}  # 12 caractères minimum
+  api-url: ${API_URL:http://localhost:8080}
+  front-url: ${FRONT_URL:http://localhost:5173}
+  storage:
+    dir: ${STORAGE_DIR:./data}         # monter un volume Docker sur ce dossier (logos)
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
   default-user:

@@ -42,3 +42,5 @@ application-local.properties
 ### Logs ###
 *.log
 logs/
+# Fichiers SaaS (logos)
+/data/
