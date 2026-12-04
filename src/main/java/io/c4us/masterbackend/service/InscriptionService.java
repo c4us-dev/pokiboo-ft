@@ -10,10 +10,11 @@ import io.c4us.masterbackend.repo.InscriptionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class InscriptionService {
@@ -58,27 +59,27 @@ public class InscriptionService {
         inscriptionRepo.save(i);
 
         List<String> titres = formations.stream().map(Formation::getTitre).toList();
-        List<String> lignes = formations.stream().map(this::ligneMail).toList();
-        mailService.envoyerConfirmation(email, i.getPrenom(), lignes);
+        List<InscriptionMailService.FormationInfo> infos = formations.stream().map(this::info).toList();
+        mailService.envoyerConfirmation(email, i.getPrenom(), infos);
 
         return new InscriptionResponse(i.getId(),
                 "Inscription enregistrée. Un email de confirmation vous a été envoyé.", titres);
     }
 
-    private String ligneMail(Formation f) {
-        List<String> infos = new ArrayList<>();
+    private InscriptionMailService.FormationInfo info(Formation f) {
+        String dates = null;
         if (f.getDateDebut() != null) {
             boolean periode = f.getDateFin() != null && !f.getDateFin().equals(f.getDateDebut());
-            infos.add(periode
+            dates = periode
                     ? "Du " + FMT.format(f.getDateDebut()) + " au " + FMT.format(f.getDateFin())
-                    : "Le " + FMT.format(f.getDateDebut()));
+                    : "Le " + FMT.format(f.getDateDebut());
         }
-        if (f.getLieu() != null) infos.add("Lieu : " + f.getLieu());
+        String cout = "Gratuit";
         if (f.getCout() != null && f.getCout().signum() > 0) {
-            String devise = f.getDevise() == null ? "" : " " + f.getDevise();
-            infos.add("Coût : " + f.getCout().stripTrailingZeros().toPlainString() + devise);
+            NumberFormat nf = NumberFormat.getInstance(Locale.FRANCE);
+            nf.setMaximumFractionDigits(2);
+            cout = nf.format(f.getCout()) + (f.getDevise() == null ? "" : " " + f.getDevise());
         }
-        if (f.getLien() != null) infos.add("Lien : " + f.getLien());
-        return infos.isEmpty() ? f.getTitre() : f.getTitre() + " (" + String.join(" | ", infos) + ")";
+        return new InscriptionMailService.FormationInfo(f.getTitre(), dates, f.getLieu(), cout, f.getLien());
     }
 }
