@@ -15,6 +15,9 @@ import io.c4us.masterbackend.repo.CommandRepo;
 import io.c4us.masterbackend.repo.CustomerRepo;
 import io.c4us.masterbackend.repo.ProductRepo;
 import io.c4us.masterbackend.repo.SegmentRuleRepo;
+import io.c4us.masterbackend.repo.StructureRepo;
+import io.c4us.masterbackend.domain.Product;
+import io.c4us.masterbackend.domain.Structure;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -33,12 +36,16 @@ public class CommandService {
 
     private final CommandRepo commandRepo;
     private final ProductRepo productRepo;
+    private final StructureRepo structureRepo;
     private final CustomerRepo customerRepo;
     private final SegmentRuleRepo segmentRuleRepo;
     private final EmailService emailService;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
 
+    // Transactionnel : si l'enregistrement échoue, le stock et les points ne sont pas modifiés
+    // (sinon chaque nouvel essai de l'application retirait le stock une fois de plus).
+    @Transactional
     public Command createCommand(CommandDto commandDto) {
         log.info("Réception d'une commande avec l'ID: {}", commandDto.getId());
 
@@ -61,7 +68,7 @@ public class CommandService {
         command.setUserId(commandDto.getUserId());
         command.setUserName(commandDto.getUserName());
         command.setLastUpdated(LocalDateTime.now());
-        command.setOrderDate(LocalDateTime.now());
+        command.setOrderDate(dateDeVente(commandDto.getOrderDate()));
 
         // 3. GESTION DES LIGNES
         if (commandDto.getItems() != null) {
@@ -76,6 +83,7 @@ public class CommandService {
                 command.addLigneCommande(line);
 
                 updateStockAndCheckAlert(
+                        itemDto.getProductId(),
                         itemDto.getProductName(),
                         itemDto.getQuantity(),
                         commandDto.getCodeStructure());
@@ -198,7 +206,7 @@ public class CommandService {
             return command;
 
         for (CommandLine item : command.getItems()) {
-            productRepo.findProductByStructure(item.getProductName(), command.getCodeStructure())
+            trouverProduit(item.getProductId(), item.getProductName(), command.getCodeStructure())
                     .ifPresent(product -> {
                         product.setProductQte(product.getProductQte() + item.getQuantity());
                         product.setLastUpdated(LocalDateTime.now());
@@ -271,17 +279,57 @@ public class CommandService {
         return commandRepo.getSalesGroupedByUser(codeStructure);
     }
 
-    private void updateStockAndCheckAlert(String productName, double quantitySold, String codeStructure) {
-        productRepo.findByProductNameAndCodeStructureAndDeletedFalse(productName, codeStructure).ifPresent(product -> {
+    private void updateStockAndCheckAlert(String productId, String productName, double quantitySold, String codeStructure) {
+        trouverProduit(productId, productName, codeStructure).ifPresent(product -> {
             product.setProductQte(product.getProductQte() - quantitySold);
             product.setLastUpdated(LocalDateTime.now());
 
-            if (product.getProductQte() <= (product.getStockAlert() != null ? product.getStockAlert() : 0.0)) {
-                emailService.sendStockAlertEmail("bayala.m.olivier@gmail.com", product.getProductName(),
-                        product.getProductQte(), product.getStockAlert());
+            double seuil = product.getStockAlert() != null ? product.getStockAlert() : 0.0;
+            if (product.getProductQte() <= seuil) {
+                String email = emailStructure(codeStructure);
+                if (email != null) {
+                    emailService.sendStockAlertEmail(email, product.getProductName(), product.getProductQte(), seuil);
+                } else {
+                    log.warn("Alerte stock {} : aucune adresse email pour la structure {}", product.getProductName(), codeStructure);
+                }
             }
             productRepo.save(product);
         });
+    }
+
+    /** Produit par identifiant (fiable), sinon par nom pour les anciennes lignes sans identifiant. */
+    private Optional<Product> trouverProduit(String productId, String productName, String codeStructure) {
+        if (productId != null && !productId.isBlank()) {
+            Optional<Product> parId = productRepo.findById(productId).filter(p -> !p.isDeleted());
+            if (parId.isPresent()) return parId;
+        }
+        return productRepo.findByProductNameAndCodeStructureAndDeletedFalse(productName, codeStructure);
+    }
+
+    /** Email de la structure ; l'application envoie son identifiant ou son code dans codeStructure. */
+    private String emailStructure(String codeStructure) {
+        if (codeStructure == null) return null;
+        Optional<Structure> s = structureRepo.findById(codeStructure);
+        if (s.isEmpty()) s = structureRepo.findByCodeStructure(codeStructure).stream().findFirst();
+        return s.map(Structure::getEmailStructure).filter(e -> !e.isBlank()).orElse(null);
+    }
+
+    /** Date envoyée par le téléphone (vente hors ligne), bornée pour éviter les dates absurdes. */
+    static LocalDateTime dateDeVente(String brute) {
+        LocalDateTime maintenant = LocalDateTime.now();
+        if (brute == null || brute.isBlank()) return maintenant;
+        LocalDateTime d;
+        try {
+            d = LocalDateTime.parse(brute);
+        } catch (Exception e) {
+            try {
+                d = java.time.OffsetDateTime.parse(brute).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime();
+            } catch (Exception e2) {
+                return maintenant;
+            }
+        }
+        if (d.isAfter(maintenant.plusDays(1)) || d.isBefore(maintenant.minusDays(90))) return maintenant;
+        return d;
     }
 
     public Map<String, Double> getDailySalesForMonth(String codeStructure, String yearMonth) {

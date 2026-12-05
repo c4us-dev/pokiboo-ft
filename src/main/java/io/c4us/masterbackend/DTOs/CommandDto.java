@@ -14,5 +14,7 @@ public class CommandDto {
     private List<CommandLineDTO> items;
     private Double totalAmount;
     private String userId;
-private String userName;
+    private String userName;
+    /** Date de la vente sur le téléphone (ISO-8601). Absente : date de réception. */
+    private String orderDate;
 }

@@ -196,7 +196,13 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         user.setUserName(userDetails.getUserName());
         user.setUserPhone(userDetails.getUserPhone());
-        user.setUserProfile(userDetails.getUserProfile());
+        // Route sans authentification : on ne laisse pas promouvoir un compte en SUPER_ADMIN
+        String profil = userDetails.getUserProfile();
+        boolean promotionSuperAdmin = profil != null && profil.toUpperCase().contains("SUPER")
+                && (user.getUserProfile() == null || !user.getUserProfile().toUpperCase().contains("SUPER"));
+        if (profil != null && !promotionSuperAdmin) {
+            user.setUserProfile(profil);
+        }
         return appUserRepo.save(user);
     }
 
