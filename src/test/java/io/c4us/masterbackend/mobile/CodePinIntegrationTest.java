@@ -86,11 +86,11 @@ class CodePinIntegrationTest {
     @Test
     void pinOublieEnvoieUnPinTemporaireQuiDoitEtreChange() throws Exception {
         postJson("/user/forgot-password", "{\"identifier\":\"inconnu@nulle-part.test\"}").andExpect(status().isOk());
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(mailSender, after(300).never()).send(any(SimpleMailMessage.class));
 
         postJson("/user/forgot-password", "{\"identifier\":\"" + user.getUserEmail() + "\"}").andExpect(status().isOk());
         var captured = org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mailSender).send(captured.capture());
+        verify(mailSender, timeout(3000)).send(captured.capture()); // envoi asynchrone
         String pin = captured.getValue().getText().replaceAll("(?s).*temporaire : (\\d{4}).*", "$1");
         assertThat(pin).matches("\\d{4}");
 
@@ -100,7 +100,7 @@ class CodePinIntegrationTest {
 
         // Une deuxième demande dans les 5 minutes ne renvoie rien (pas de bombardement d'emails)
         postJson("/user/forgot-password", "{\"identifier\":\"" + user.getUserEmail() + "\"}").andExpect(status().isOk());
-        verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
+        verify(mailSender, after(500).times(1)).send(any(SimpleMailMessage.class));
 
         // Premier PIN : le PIN temporaire doit être fourni et juste
         patchJson("/user/change-password/" + user.getId(), "{\"oldPassword\":\"" + autre(pin) + "\",\"newPassword\":\"4321\"}")

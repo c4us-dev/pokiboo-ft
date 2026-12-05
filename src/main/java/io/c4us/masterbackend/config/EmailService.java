@@ -22,6 +22,8 @@ public class EmailService {
     @org.springframework.beans.factory.annotation.Value("${app.api-url:http://localhost:8080}")
     private String apiUrl;
 
+    // Envoi en arrière-plan : la requête (vente, inscription…) n'attend plus le serveur mail
+    @org.springframework.scheduling.annotation.Async
     public void sendConfirmationEmail(AppUser user) {
         SimpleMailMessage message = new SimpleMailMessage();
 
@@ -45,6 +47,8 @@ public class EmailService {
         }
     }
 
+    // Envoi en arrière-plan : la requête (vente, inscription…) n'attend plus le serveur mail
+    @org.springframework.scheduling.annotation.Async
     public void sendStockAlertEmail(String targetEmail, String productName, double currentQuantity, double alertThreshold) {
         SimpleMailMessage message = new SimpleMailMessage();
 
@@ -74,6 +78,8 @@ public class EmailService {
     }
 
     /** Envoie un code PIN temporaire (« PIN oublié »). Il devra être changé à la connexion suivante. */
+    // Envoi en arrière-plan : la requête (vente, inscription…) n'attend plus le serveur mail
+    @org.springframework.scheduling.annotation.Async
     public void sendTemporaryPinEmail(AppUser user, String pin) {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(user.getUserEmail());
