@@ -172,10 +172,63 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
         return ResponseEntity.noContent().build();
     }
 
+    /** Changement de PIN depuis l'application : l'ancien PIN est obligatoire. */
     @PatchMapping("/reset-password/{id}")
-    public ResponseEntity<Void> resetPassword(@PathVariable String id, @RequestBody Map<String, String> request) {
-        appUserService.changePassword(id, request.get("newPassword"));
+    public ResponseEntity<?> resetPassword(@PathVariable String id, @RequestBody Map<String, String> request) {
+        AppUser user = appUserRepo.findById(id).orElse(null);
+        String ancien = request.get("oldPassword");
+        String nouveau = request.get("newPassword");
+        if (user == null || ancien == null || user.getUserPassword() == null
+                || !passwordEncoder.matches(ancien, user.getUserPassword())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Ancien code PIN incorrect");
+        }
+        if (!pinValide(nouveau)) {
+            return ResponseEntity.badRequest().body("Le code PIN doit contenir exactement 4 chiffres");
+        }
+        appUserService.changePassword(id, nouveau);
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * PIN oublié : un PIN temporaire est envoyé par email et devra être changé à la connexion.
+     * Répond toujours 200, que le compte existe ou non (on ne révèle pas quels comptes existent).
+     * Un même compte ne peut recevoir qu'un PIN toutes les 5 minutes.
+     */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> request) {
+        String identifiant = request.getOrDefault("identifier", "").trim();
+        AppUser user = identifiant.isEmpty() ? null : appUserRepo.findByUserEmail(identifiant);
+        if (user == null && !identifiant.isEmpty()) user = appUserRepo.findByUserPhone(identifiant);
+        if (user == null && !identifiant.isEmpty()) user = appUserRepo.findByCodeUser(identifiant);
+
+        if (user != null && user.getUserEmail() != null && !user.getUserEmail().isBlank()
+                && Boolean.TRUE.equals(user.getActive()) && delaiPinTemporaireEcoule(user.getId())) {
+            String pin = String.format("%04d", ALEATOIRE.nextInt(10_000));
+            user.setUserPassword(passwordEncoder.encode(pin));
+            user.setFirstLogin(true); // l'application impose alors un nouveau PIN
+            appUserRepo.save(user);
+            emailService.sendTemporaryPinEmail(user, pin);
+        }
+        return ResponseEntity.ok(Map.of("message",
+                "Si ce compte a une adresse email, un code PIN temporaire vient d'y être envoyé."));
+    }
+
+    private static final java.security.SecureRandom ALEATOIRE = new java.security.SecureRandom();
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.time.Instant> DERNIER_PIN_TEMPORAIRE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean delaiPinTemporaireEcoule(String userId) {
+        java.time.Instant maintenant = java.time.Instant.now();
+        java.time.Instant precedent = DERNIER_PIN_TEMPORAIRE.get(userId);
+        if (precedent != null && precedent.isAfter(maintenant.minus(java.time.Duration.ofMinutes(5)))) {
+            return false;
+        }
+        DERNIER_PIN_TEMPORAIRE.put(userId, maintenant);
+        return true;
+    }
+
+    private static boolean pinValide(String pin) {
+        return pin != null && pin.matches("\\d{4}");
     }
 
     @GetMapping("/check-email")
@@ -195,8 +248,20 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Utilisateur non trouvé");
         }
 
+        // Réservé au premier PIN (ou après « PIN oublié ») : sinon n'importe qui pourrait
+        // changer le PIN d'un compte dont il connaît l'identifiant.
+        if (!Boolean.TRUE.equals(user.getFirstLogin())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("Utilisez « Changer mon code PIN » avec votre ancien code");
+        }
+        // Les versions récentes de l'application envoient le PIN temporaire utilisé pour se connecter
+        String ancien = request.get("oldPassword");
+        if (ancien != null && (user.getUserPassword() == null || !passwordEncoder.matches(ancien, user.getUserPassword()))) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Code PIN temporaire incorrect");
+        }
+
         String newPassword = request.get("newPassword");
-        if (newPassword == null || newPassword.length() != 4) {
+        if (!pinValide(newPassword)) {
             return ResponseEntity.badRequest().body("Le code PIN doit contenir exactement 4 chiffres");
         }
 

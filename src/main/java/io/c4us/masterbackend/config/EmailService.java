@@ -19,11 +19,14 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final AppUserRepo appUserRepo;
 
+    @org.springframework.beans.factory.annotation.Value("${app.api-url:http://localhost:8080}")
+    private String apiUrl;
+
     public void sendConfirmationEmail(AppUser user) {
         SimpleMailMessage message = new SimpleMailMessage();
 
         // 1. Définir l'URL de confirmation
-        String confirmationUrl = "http://localhost:8080/user/confirm?token=" + user.getConfirmationToken();
+        String confirmationUrl = apiUrl + "/user/confirm?token=" + user.getConfirmationToken();
 
         // 2. Préparer le message
         message.setTo(user.getUserEmail());
@@ -67,6 +70,25 @@ public class EmailService {
             log.info("📧 E-mail d'alerte stock envoyé pour le produit : {}", productName);
         } catch (Exception e) {
             log.error("❌ Erreur lors de l'envoi de l'e-mail d'alerte stock : {}", e.getMessage());
+        }
+    }
+
+    /** Envoie un code PIN temporaire (« PIN oublié »). Il devra être changé à la connexion suivante. */
+    public void sendTemporaryPinEmail(AppUser user, String pin) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(user.getUserEmail());
+        message.setSubject("PB-M : votre code PIN temporaire");
+        message.setText("Bonjour " + user.getUserName() + ",\n\n"
+                + "Vous avez demandé à réinitialiser votre code PIN.\n"
+                + "Votre code PIN temporaire : " + pin + "\n\n"
+                + "Connectez-vous avec ce code : l'application vous demandera d'en choisir un nouveau.\n"
+                + "Si vous n'êtes pas à l'origine de cette demande, connectez-vous et changez votre code PIN.\n\n"
+                + "Ceci est un message automatique de PB-M.");
+        try {
+            mailSender.send(message);
+            log.info("📧 Code PIN temporaire envoyé à l'utilisateur {}", user.getId());
+        } catch (Exception e) {
+            log.error("❌ Envoi du code PIN temporaire impossible pour {} : {}", user.getId(), e.getMessage());
         }
     }
 

@@ -50,8 +50,12 @@ private LocalDateTime lastSyncDate;
     @Column(nullable = false)
     private Boolean deleted = false; 
 
+    // Accepté à la création du compte, jamais renvoyé dans les réponses (empreinte d'un PIN à 4 chiffres)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String userPassword;
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String confirmationToken;
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private LocalDateTime tokenExpiryDate;
     private String userProfile;
 
