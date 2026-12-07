@@ -21,7 +21,8 @@ spring:
   jpa:
     defer-datasource-initialization: true
     database-platform: org.hibernate.dialect.PostgreSQLDialect
-    show-sql: ${SHOW_SQL:true}
+    # Journal SQL coupé par défaut (le mettre à true en local si besoin) : il ralentit chaque requête
+    show-sql: ${SHOW_SQL:false}
     hibernate:
       ddl-auto: ${DDL_AUTO:update}
     properties:
@@ -29,6 +30,8 @@ spring:
         globally_quoted_identifiers: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
+        # Charge les collections (lignes de commande, liens…) par lots au lieu d'une requête par élément
+        default_batch_fetch_size: 50
 
   sql:
     init:
@@ -46,12 +49,17 @@ spring:
 
 logging:
   level:
-    org.springframework.web: ${LOG_LEVEL:DEBUG}
+    org.springframework.web: ${LOG_LEVEL:INFO}
 
 server:
   address: 0.0.0.0
   port: 8080
   forward-headers-strategy: framework
+  # Réponses JSON compressées : listes de produits et de commandes bien plus légères sur réseau mobile
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/plain,text/csv
+    min-response-size: 1024
 
 management:
   endpoints:
