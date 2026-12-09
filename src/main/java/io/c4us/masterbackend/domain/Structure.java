@@ -42,6 +42,10 @@ public class Structure implements Serializable {
     private LocalDateTime endSub;
 
     private boolean isActive = true;
+
+    /** Suspendue par la plateforme : seul le super-admin peut la réactiver. */
+    private Boolean suspendu = false;
+    private String motifSuspension;
     private double cout;
     private Long priorite;
 

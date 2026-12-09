@@ -34,4 +34,8 @@ public interface UserStructureRepo extends JpaRepository<UserStructure, String> 
 
     @Query("SELECT us.user FROM UserStructure us WHERE us.structure.idStructure = :structId AND us.deleted = false")
     List<AppUser> findUsersByStructureId(@Param("structId") String structId);
+
+    /** Tous les rattachements actifs, utilisateurs chargés (vue super-admin, sans N+1). */
+    @Query("SELECT us FROM UserStructure us JOIN FETCH us.user JOIN FETCH us.structure WHERE us.deleted = false")
+    List<UserStructure> findAllActifsAvecUtilisateur();
 }

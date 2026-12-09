@@ -8,5 +8,7 @@ import io.c4us.masterbackend.domain.SubscriptionPlan;
 
 public interface SubscriptionPlanRepo extends JpaRepository<SubscriptionPlan, Long>{
     Optional<SubscriptionPlan> findByName(String name);
+
+    boolean existsByNameIgnoreCase(String name);
     
 }

@@ -82,6 +82,14 @@ public class StructureService {
 
         LocalDateTime today = LocalDateTime.now();
 
+        // La suspension ne se décide pas côté client : une nouvelle structure n'est jamais suspendue,
+        // et un identifiant déjà connu garde l'état fixé par la plateforme.
+        Structure existante = struct.getIdStructure() == null ? null
+                : structureRepo.findById(struct.getIdStructure()).orElse(null);
+        struct.setSuspendu(existante != null && Boolean.TRUE.equals(existante.getSuspendu()));
+        struct.setMotifSuspension(existante != null ? existante.getMotifSuspension() : null);
+        if (Boolean.TRUE.equals(struct.getSuspendu())) struct.setActive(false);
+
         // 1. Définition des dates de souscription
         struct.setStartSub(today);
         int days = plan.getNombreJourSouscription() != null ? plan.getNombreJourSouscription() : 0;
@@ -113,6 +121,19 @@ public class StructureService {
     /**
      * 🔹 Mise à jour ou changement de Plan de souscription
      */
+    /** Changement de plan décidé par le super-admin : fin d'abonnement fixée ou prolongée selon le plan. */
+    public Structure appliquerPlanAdmin(String id, String planName, LocalDateTime finAbonnement) {
+        Structure structure = updateStructurePlan(id, planName);
+        if (finAbonnement != null) {
+            if (structure.getStartSub() == null || structure.getStartSub().isAfter(finAbonnement)) {
+                structure.setStartSub(LocalDateTime.now());
+            }
+            structure.setEndSub(finAbonnement);
+            structure = structureRepo.save(structure);
+        }
+        return structure;
+    }
+
     public Structure updateStructurePlan(String id, String planName) {
         Structure structure = getStructure(id);
         SubscriptionPlan plan = planRepository.findByName(planName)
@@ -215,6 +236,9 @@ public class StructureService {
 
     public Structure updateActiveStatus(String id, boolean newStatus) {
         Structure struct = getStructure(id);
+        if (newStatus && Boolean.TRUE.equals(struct.getSuspendu())) {
+            throw new IllegalStateException("Ce business a été suspendu par Pokiboo. Contactez le support.");
+        }
         struct.setActive(newStatus);
         struct.setLastUpdated(LocalDateTime.now());
         return structureRepo.save(struct);
@@ -303,6 +327,8 @@ public class StructureService {
                 .startSub(entity.getStartSub())
                 .endSub(entity.getEndSub())
                 .isActive(entity.isActive())
+                .suspendu(Boolean.TRUE.equals(entity.getSuspendu()))
+                .motifSuspension(entity.getMotifSuspension())
                 .cout(entity.getCout())
                 .priorite(entity.getPriorite())
                 // Snapshot des règles
