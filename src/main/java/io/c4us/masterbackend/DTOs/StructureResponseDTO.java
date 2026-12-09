@@ -33,6 +33,8 @@ public class StructureResponseDTO {
     private LocalDateTime endSub;
 
     private boolean isActive;
+    private Boolean suspendu;
+    private String motifSuspension;
     private double cout;
     private Long priorite;
 
