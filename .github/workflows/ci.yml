@@ -67,6 +67,26 @@ jobs:
           username: deploy
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
+            set -e
             cd ~/app
+
+            # Garde-fou : images, logos et fichiers doivent être sur un volume,
+            # sinon ils seraient effacés en recréant le conteneur.
+            if ! docker compose config | grep -q "target: /app/data"; then
+              echo "❌ Aucun volume monté sur /app/data (service api) : déploiement annulé pour ne rien effacer."
+              exit 1
+            fi
+
+            # Sauvegarde avant mise à jour (10 dernières gardées dans ~/sauvegardes)
+            mkdir -p ~/sauvegardes
+            DATE=$(date +%Y%m%d-%H%M%S)
+            docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > ~/sauvegardes/base-$DATE.sql.gz
+            if docker compose ps --status running --services | grep -qx api; then
+              docker compose exec -T api tar czf - -C /app/data . > ~/sauvegardes/fichiers-$DATE.tar.gz
+            fi
+            ls -1t ~/sauvegardes/base-*.sql.gz | tail -n +11 | xargs -r rm --
+            ls -1t ~/sauvegardes/fichiers-*.tar.gz 2>/dev/null | tail -n +11 | xargs -r rm --
+            echo "✅ Sauvegarde : ~/sauvegardes/*-$DATE.*"
+
             docker compose pull
             docker compose up -d
