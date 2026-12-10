@@ -11,7 +11,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Au premier démarrage, crée les modes de paiement que l'application proposait jusqu'ici. */
+/**
+ * Au premier démarrage, crée les modes de paiement que l'application proposait jusqu'ici ;
+ * à chaque démarrage, réécrit leurs logos si les fichiers ont disparu.
+ */
 @Component
 public class ModePaiementBootstrap implements ApplicationRunner {
 
@@ -26,6 +29,7 @@ public class ModePaiementBootstrap implements ApplicationRunner {
         logos.put("Moov Money", lire("moov_money.png"));
         logos.put("SANK", lire("sank_money.png"));
         service.initialiser(logos, List.of("Espèces", "Orange Money", "Moov Money", "Wave", "SANK"));
+        service.reparerLogos(logos);
     }
 
     private static byte[] lire(String fichier) throws IOException {
