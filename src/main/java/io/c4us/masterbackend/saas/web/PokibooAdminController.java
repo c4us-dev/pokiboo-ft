@@ -2,6 +2,8 @@ package io.c4us.masterbackend.saas.web;
 
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.*;
 import io.c4us.masterbackend.saas.service.PokibooAdminService;
+import io.c4us.masterbackend.service.ModePaiementService;
+import org.springframework.web.multipart.MultipartFile;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -14,8 +16,38 @@ import java.util.List;
 public class PokibooAdminController {
 
     private final PokibooAdminService service;
+    private final ModePaiementService modesPaiement;
 
-    public PokibooAdminController(PokibooAdminService service) { this.service = service; }
+    public PokibooAdminController(PokibooAdminService service, ModePaiementService modesPaiement) {
+        this.service = service;
+        this.modesPaiement = modesPaiement;
+    }
+
+    // --- Modes de paiement
+
+    @GetMapping("/modes-paiement")
+    public List<ModePaiementAdminDto> modesPaiement() { return modesPaiement.lister(); }
+
+    @PostMapping("/modes-paiement")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ModePaiementAdminDto creerModePaiement(@Valid @RequestBody ModePaiementRequest req) { return modesPaiement.creer(req); }
+
+    @PutMapping("/modes-paiement/{id}")
+    public ModePaiementAdminDto modifierModePaiement(@PathVariable String id, @Valid @RequestBody ModePaiementRequest req) {
+        return modesPaiement.modifier(id, req);
+    }
+
+    @DeleteMapping("/modes-paiement/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void supprimerModePaiement(@PathVariable String id) { modesPaiement.supprimer(id); }
+
+    @PutMapping(path = "/modes-paiement/{id}/logo", consumes = "multipart/form-data")
+    public ModePaiementAdminDto logoModePaiement(@PathVariable String id, @RequestParam("file") MultipartFile file) {
+        return modesPaiement.changerLogo(id, file);
+    }
+
+    @DeleteMapping("/modes-paiement/{id}/logo")
+    public ModePaiementAdminDto retirerLogoModePaiement(@PathVariable String id) { return modesPaiement.retirerLogo(id); }
 
     @GetMapping("/types")
     public List<ReferentielDto> types() { return service.listerTypes(); }

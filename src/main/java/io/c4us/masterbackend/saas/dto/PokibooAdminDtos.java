@@ -45,4 +45,9 @@ public final class PokibooAdminDtos {
 
     public record PlanStructureRequest(@NotBlank(message = "Le plan est obligatoire.") String plan,
                                        LocalDate finAbonnement) {}
+
+    /** Mode de paiement côté super-admin ; {@code business} : commerces qui l'ont choisi explicitement. */
+    public record ModePaiementAdminDto(String id, String nom, String logoUrl, boolean actif, int ordre, long business) {}
+
+    public record ModePaiementRequest(@NotBlank @Size(max = 60) String nom, Boolean actif, Integer ordre) {}
 }

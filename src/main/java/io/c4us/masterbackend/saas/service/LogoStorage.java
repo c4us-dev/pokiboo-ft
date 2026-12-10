@@ -38,7 +38,17 @@ public class LogoStorage {
         if (fichier.isEmpty()) throw new IllegalArgumentException("Fichier vide.");
         if (fichier.getSize() > TAILLE_MAX) throw new IllegalArgumentException("Logo trop volumineux (2 Mo max).");
         try {
-            byte[] octets = fichier.getBytes();
+            return enregistrer(fichier.getBytes());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Enregistre une image PNG ou JPEG (vérifiée par décodage) et renvoie le nom du fichier créé. */
+    public String enregistrer(byte[] octets) {
+        if (octets.length == 0) throw new IllegalArgumentException("Fichier vide.");
+        if (octets.length > TAILLE_MAX) throw new IllegalArgumentException("Logo trop volumineux (2 Mo max).");
+        try {
             String extension = extension(octets);
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(octets));
             if (image == null) throw new IllegalArgumentException("Image illisible.");
