@@ -121,13 +121,12 @@ public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename
         return ResponseEntity.notFound().build();
     }
 
-    Path path = Paths.get(PHOTO_DIRECTORY + filename);
-    
-    if (!Files.exists(path)) {
+    var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
+    if (fichier.isEmpty()) {
         return ResponseEntity.notFound().build();
     }
 
-    byte[] image = Files.readAllBytes(path);
+    byte[] image = Files.readAllBytes(fichier.get());
 
     // 2. Détection intelligente du type MIME
     // Si le fichier se termine par .png, on utilise image/png, sinon image/jpeg par défaut

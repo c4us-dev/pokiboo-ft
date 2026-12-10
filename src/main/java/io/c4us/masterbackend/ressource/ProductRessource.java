@@ -113,8 +113,11 @@ public class ProductRessource {
     }
 
     @GetMapping(path = "/image/{filename}", produces = { MediaType.IMAGE_PNG_VALUE, MediaType.IMAGE_JPEG_VALUE })
-    public byte[] getPhoto(@PathVariable("filename") String filename) throws IOException {
-        return Files.readAllBytes(Paths.get(PHOTO_DIRECTORY + filename));
+    public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename) throws IOException {
+        var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
+        if (fichier.isEmpty()) return ResponseEntity.notFound().build();
+        MediaType type = filename.toLowerCase().endsWith(".png") ? MediaType.IMAGE_PNG : MediaType.IMAGE_JPEG;
+        return ResponseEntity.ok().contentType(type).body(Files.readAllBytes(fichier.get()));
     }
 
     @GetMapping("/category/{categoryId}")
