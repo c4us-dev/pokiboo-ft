@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.c4us.masterbackend.domain.Structure;
 import io.c4us.masterbackend.repo.ModePaiementStructureRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
+import io.c4us.masterbackend.saas.service.LogoStorage;
+import io.c4us.masterbackend.service.ModePaiementBootstrap;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -43,6 +45,8 @@ class ModePaiementIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired StructureRepo structures;
     @Autowired ModePaiementStructureRepo choixRepo;
+    @Autowired LogoStorage logos;
+    @Autowired ModePaiementBootstrap bootstrap;
     @MockitoBean JavaMailSender mailSender;
 
     private final String s = UUID.randomUUID().toString().substring(0, 6);
@@ -61,6 +65,27 @@ class ModePaiementIntegrationTest {
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("max-age")));
         mvc.perform(get("/modepaiement/logo/..%2F..%2Fetc%2Fpasswd")).andExpect(status().is4xxClientError());
         mvc.perform(get("/modepaiement/logo/inconnu.png")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void unLogoDeDepartPerduEstRecreeAuDemarrage() throws Exception {
+        String t = token();
+        String avant = logoDe(t, "Moov Money");
+        logos.supprimer(avant.substring(avant.lastIndexOf('/') + 1)); // dossier de stockage perdu
+        mvc.perform(get(avant)).andExpect(status().isNotFound());
+
+        bootstrap.run(null);
+
+        String apres = logoDe(t, "Moov Money");
+        assertThat(apres).isNotEqualTo(avant);
+        mvc.perform(get(apres)).andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG));
+    }
+
+    private String logoDe(String t, String nom) throws Exception {
+        for (JsonNode m : lire(mvc.perform(auth(get(ADMIN), t, null)))) {
+            if (m.get("nom").asText().equals(nom)) return m.get("logoUrl").asText();
+        }
+        throw new AssertionError(nom + " introuvable");
     }
 
     @Test

@@ -138,6 +138,20 @@ public class ModePaiementService {
         return admin(m, choix.countByModeId(id));
     }
 
+    /**
+     * Logos de départ dont le fichier a disparu (dossier de stockage perdu ou changé) :
+     * on les réécrit, pour ne pas laisser de lien cassé.
+     */
+    @Transactional
+    public void reparerLogos(Map<String, byte[]> logosParNom) {
+        for (ModePaiement m : modes.findAll()) {
+            byte[] logo = logosParNom.get(m.getNom());
+            if (logo != null && m.getLogo() != null && logos.lire(m.getLogo()).isEmpty()) {
+                m.setLogo(logos.enregistrer(logo));
+            }
+        }
+    }
+
     /** Premier démarrage : les modes que l'application proposait jusqu'ici. */
     @Transactional
     public void initialiser(Map<String, byte[]> logosParNom, List<String> noms) {
