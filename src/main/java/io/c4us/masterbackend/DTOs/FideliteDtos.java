@@ -26,7 +26,7 @@ public final class FideliteDtos {
 
     /** Résumé du mois d'un utilisateur, toutes boutiques confondues (menu « Mon profil »). */
     public record MonMois(String userId, String userName, String profil, String mois, long nombreVentes, double montantVentes,
-            double ristourne, Double salaireBase, double totalAVerser) {}
+            double ristourne, Double salaireBase, double totalAVerser, String userPhoto) {}
 
     /** Client d'une boutique et ses points. */
     public record ClientPoints(String id, String customerName, String numCust, double points, long nombreAchats) {}

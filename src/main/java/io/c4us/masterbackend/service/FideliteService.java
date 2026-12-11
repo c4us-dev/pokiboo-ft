@@ -207,7 +207,7 @@ public class FideliteService {
         double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
         double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
         return new MonMois(u.getId(), u.getUserName(), u.getUserProfile(), m.toString(), liste.size(), montant, ristourne,
-                u.getSalaireBase(), arrondi(valeur(u.getSalaireBase()) + ristourne));
+                u.getSalaireBase(), arrondi(valeur(u.getSalaireBase()) + ristourne), u.getUserPhoto());
     }
 
     private static double arrondi(double d) {
