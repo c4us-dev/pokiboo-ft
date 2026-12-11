@@ -251,6 +251,7 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
             .codeUser(user.getCodeUser())
             .active(user.getActive())
             .userProfile(user.getUserProfile())
+            .salaireBase(user.getSalaireBase())
             .lastSyncDate(user.getLastSyncDate()) 
             .build();
 }

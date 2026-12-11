@@ -19,6 +19,8 @@ public class AppUserDTO {
     private String codeUser;
     private Boolean active;
     private String userProfile;
+    /** Salaire de base mensuel (FCFA) ; null s'il n'est pas renseigné. */
+    private Double salaireBase;
  //   @Column(name = "last_sync_date")
 @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
 private LocalDateTime lastSyncDate;
