@@ -27,6 +27,17 @@ public interface AppUserRepo extends JpaRepository<AppUser, String> {
 
     boolean existsByUserPhone(String phone);
 
+    // --- Profils
+    long countByUserProfileIgnoreCase(String profil);
+
+    @org.springframework.data.jpa.repository.Query("select distinct u.userProfile from AppUser u")
+    java.util.List<String> profilsUtilises();
+
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("update AppUser u set u.userProfile = :nouveau where lower(u.userProfile) = lower(:ancien)")
+    int renommerProfil(@org.springframework.data.repository.query.Param("ancien") String ancien,
+                       @org.springframework.data.repository.query.Param("nouveau") String nouveau);
+
     
 
     // ❌ Les méthodes findByCodeStructure, findByCodeStructureAndIsActiveTrue 

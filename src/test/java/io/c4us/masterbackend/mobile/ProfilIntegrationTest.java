@@ -1,0 +1,179 @@
+package io.c4us.masterbackend.mobile;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.c4us.masterbackend.domain.AppUser;
+import io.c4us.masterbackend.repo.AppUserRepo;
+import io.c4us.masterbackend.service.ProfilBootstrap;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Profils gérés par le super-admin, et fonctionnalités renvoyées à l'app. */
+@SpringBootTest(properties = {
+        "app.superadmin.email=root@pokiboo.test",
+        "app.superadmin.password=motdepasse-super-admin",
+        "app.jwt.secret=secret-de-test-suffisamment-long-0123456789",
+        "spring.jpa.show-sql=false"})
+@AutoConfigureMockMvc
+class ProfilIntegrationTest {
+
+    private static final String ADMIN = "/api/saas/plateforme/pokiboo/profils";
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired AppUserRepo users;
+    @Autowired PasswordEncoder encoder;
+    @Autowired ProfilBootstrap bootstrap;
+    @MockitoBean JavaMailSender mailSender;
+
+    private final String s = UUID.randomUUID().toString().substring(0, 6);
+    private final List<String> aSupprimer = new ArrayList<>();
+
+    @AfterEach
+    void menage() { users.deleteAllById(aSupprimer); }
+
+    @Test
+    void lesProfilsDeDepartExistentAvecLeursDroits() throws Exception {
+        JsonNode tous = lire(mvc.perform(auth(get(ADMIN), token(), null)).andExpect(status().isOk()));
+        assertThat(tous.findValuesAsText("nom")).contains("Super admin", "Administrateur", "Gestionnaire de stock", "Vente");
+        mvc.perform(auth(get("/api/saas/plateforme/pokiboo/fonctionnalites"), token(), null))
+                .andExpect(jsonPath("$[?(@.code == 'VENTE_ANNULER')].libelle").value("Annuler une vente"));
+
+        // le profil propriétaire n'est pas proposé pour un membre d'équipe
+        JsonNode proposes = lire(mvc.perform(get("/profil")).andExpect(status().isOk()));
+        assertThat(proposes.findValuesAsText("nom")).contains("Vente").doesNotContain("Super admin");
+
+        JsonNode vente = lire(mvc.perform(get("/profil/droits").param("profil", "vente")).andExpect(status().isOk()));
+        assertThat(vente.get("nom").asText()).isEqualTo("Vente");
+        assertThat(codes(vente)).contains("CAISSE").doesNotContain("VENTE_ANNULER", "EQUIPE");
+        assertThat(codes(lire(mvc.perform(get("/profil/droits").param("profil", "Super admin")))))
+                .contains("BUSINESS", "EQUIPE", "VENTE_ANNULER");
+        assertThat(codes(lire(mvc.perform(get("/profil/droits").param("profil", "inconnu-" + s))))).isEmpty();
+    }
+
+    @Test
+    void leSuperAdminGereUnProfilEtLesDroitsSuiventALaConnexion() throws Exception {
+        mvc.perform(get(ADMIN)).andExpect(status().isUnauthorized());
+        String t = token();
+        String nom = "Caissier " + s;
+        String id = lire(mvc.perform(auth(post(ADMIN), t, Map.of("nom", "  " + nom + " ", "fonctionnalites", List.of("CAISSE"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nom").value(nom))
+                .andExpect(jsonPath("$.utilisateurs").value(0))).get("id").asText();
+        mvc.perform(auth(post(ADMIN), t, Map.of("nom", nom.toUpperCase()))).andExpect(status().isConflict());
+        mvc.perform(auth(post(ADMIN), t, Map.of("nom", "Autre " + s, "fonctionnalites", List.of("VOLER"))))
+                .andExpect(status().isBadRequest());
+
+        String tel = "6" + String.valueOf(System.nanoTime()).substring(7);
+        AppUser u = new AppUser();
+        u.setUserName("Test " + s);
+        u.setUserPhone(tel);
+        u.setUserPassword(encoder.encode("1234"));
+        u.setUserProfile(nom);
+        u.setActive(true);
+        aSupprimer.add(users.save(u).getId());
+
+        assertThat(codes(connexion(tel))).containsExactly("CAISSE");
+
+        // nouveaux droits et nouveau nom : l'utilisateur suit
+        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", nom + " bis", "fonctionnalites", List.of("CAISSE", "VENTE_ANNULER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.utilisateurs").value(1));
+        JsonNode apres = connexionComplete(tel);
+        assertThat(apres.get("userProfile").asText()).isEqualTo(nom + " bis");
+        assertThat(codes(apres)).containsExactly("CAISSE", "VENTE_ANNULER");
+
+        // attribué : pas de suppression ; désactivé : plus proposé, mais l'utilisateur garde ses droits
+        mvc.perform(auth(delete(ADMIN + "/" + id), t, null)).andExpect(status().isConflict());
+        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", nom + " bis", "actif", false))).andExpect(status().isOk());
+        assertThat(lire(mvc.perform(get("/profil"))).findValuesAsText("nom")).doesNotContain(nom + " bis");
+        assertThat(codes(connexion(tel))).contains("CAISSE");
+
+        users.deleteAllById(aSupprimer);
+        aSupprimer.clear();
+        mvc.perform(auth(delete(ADMIN + "/" + id), t, null)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void leProfilProprietaireEstProtege() throws Exception {
+        String t = token();
+        String id = null;
+        for (JsonNode p : lire(mvc.perform(auth(get(ADMIN), t, null)))) if (p.get("systeme").asBoolean()) id = p.get("id").asText();
+        assertThat(id).isNotNull();
+        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Patron"))).andExpect(status().isBadRequest());
+        mvc.perform(auth(delete(ADMIN + "/" + id), t, null)).andExpect(status().isConflict());
+        // ses droits restent complets même si on tente d'en retirer
+        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Super admin", "fonctionnalites", List.of("CAISSE"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fonctionnalites.length()").value(13));
+    }
+
+    @Test
+    void unProfilEcritLibrementEstRattacheAuDemarrage() throws Exception {
+        AppUser u = new AppUser();
+        u.setUserName("Ancien " + s);
+        u.setUserPhone("5" + String.valueOf(System.nanoTime()).substring(7));
+        u.setUserProfile("ADMIN-" + s);
+        aSupprimer.add(users.save(u).getId());
+
+        bootstrap.run(null);
+
+        assertThat(users.findById(aSupprimer.get(0)).orElseThrow().getUserProfile()).isEqualTo("Administrateur");
+    }
+
+    @Test
+    void unMembreNePeutPasRecevoirUnProfilInconnu() throws Exception {
+        mvc.perform(post("/user").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                        "userName", "X", "userPhone", "4" + s, "userPassword", "1234", "userProfile", "Pirate " + s))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Profil inconnu : Pirate " + s));
+    }
+
+    // ---
+
+    private JsonNode connexion(String tel) throws Exception { return connexionComplete(tel); }
+
+    private JsonNode connexionComplete(String tel) throws Exception {
+        return lire(mvc.perform(post("/user/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("identifier", tel, "password", "1234")))).andExpect(status().isOk()));
+    }
+
+    private static List<String> codes(JsonNode n) {
+        List<String> r = new ArrayList<>();
+        n.get("fonctionnalites").forEach(x -> r.add(x.asText()));
+        return r;
+    }
+
+    private String token() throws Exception {
+        String body = json.writeValueAsString(Map.of("email", "root@pokiboo.test", "motDePasse", "motdepasse-super-admin"));
+        return lire(mvc.perform(post("/api/saas/auth/connexion").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())).get("token").asText();
+    }
+
+    private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder r, String token, Object corps) throws Exception {
+        r.header("Authorization", "Bearer " + token);
+        if (corps != null) r.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(corps));
+        return r;
+    }
+
+    private JsonNode lire(ResultActions r) throws Exception {
+        return json.readTree(r.andReturn().getResponse().getContentAsString());
+    }
+}

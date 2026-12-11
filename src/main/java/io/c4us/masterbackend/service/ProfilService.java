@@ -1,0 +1,230 @@
+package io.c4us.masterbackend.service;
+
+import io.c4us.masterbackend.DTOs.ProfilDto;
+import io.c4us.masterbackend.constant.Fonctionnalite;
+import io.c4us.masterbackend.domain.Profil;
+import io.c4us.masterbackend.exception.ConflictException;
+import io.c4us.masterbackend.exception.ResourceNotFoundException;
+import io.c4us.masterbackend.repo.AppUserRepo;
+import io.c4us.masterbackend.repo.ProfilRepo;
+import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.FonctionnaliteDto;
+import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.ProfilAdminDto;
+import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.ProfilRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
+/**
+ * Profils d'utilisateur : le super-admin de la plateforme les crée et leur associe des fonctionnalités ;
+ * le web et le mobile n'affichent à un utilisateur que les fonctionnalités de son profil.
+ */
+@Service
+public class ProfilService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProfilService.class);
+
+    /** Profil du propriétaire d'un business, créé à l'inscription (nom utilisé aussi par AppUserService). */
+    public static final String PROPRIETAIRE = "Super admin";
+    public static final String ADMINISTRATEUR = "Administrateur";
+    public static final String GESTIONNAIRE = "Gestionnaire de stock";
+    public static final String VENTE = "Vente";
+
+    private static final Comparator<Profil> ORDRE = Comparator.comparingInt(Profil::getOrdre)
+            .thenComparing(Profil::getNom, String.CASE_INSENSITIVE_ORDER);
+
+    private final ProfilRepo profils;
+    private final AppUserRepo utilisateurs;
+
+    public ProfilService(ProfilRepo profils, AppUserRepo utilisateurs) {
+        this.profils = profils;
+        this.utilisateurs = utilisateurs;
+    }
+
+    // --- App (web et mobile)
+
+    /** Profils qu'on peut donner à un membre d'équipe : actifs, hors profil propriétaire. */
+    @Transactional(readOnly = true)
+    public List<ProfilDto> assignables() {
+        return profils.findAll().stream().filter(p -> p.isActif() && !p.isSysteme()).sorted(ORDRE)
+                .map(p -> new ProfilDto(p.getNom(), p.getDescription(), droits(p))).toList();
+    }
+
+    /** Fonctionnalités ouvertes au profil {@code nom} ; profil inconnu : aucune. */
+    @Transactional(readOnly = true)
+    public ProfilDto droitsDe(String nom) {
+        Optional<Profil> p = nom == null ? Optional.empty() : profils.findByNomIgnoreCase(nom.trim());
+        return p.map(x -> new ProfilDto(x.getNom(), x.getDescription(), droits(x)))
+                .orElseGet(() -> new ProfilDto(nom, null, List.of()));
+    }
+
+    /**
+     * Nom exact d'un profil existant et actif, pour l'enregistrer sur un utilisateur.
+     * @throws IllegalArgumentException si le profil n'existe pas ou n'est plus proposé
+     */
+    @Transactional(readOnly = true)
+    public String nomValide(String nom) {
+        if (nom == null || nom.isBlank()) throw new IllegalArgumentException("Choisissez un profil.");
+        Profil p = profils.findByNomIgnoreCase(nom.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Profil inconnu : " + nom.trim()));
+        if (!p.isActif() && !p.isSysteme()) throw new IllegalArgumentException("Le profil « " + p.getNom() + " » n'est plus proposé.");
+        return p.getNom();
+    }
+
+    // --- Super-admin
+
+    public List<FonctionnaliteDto> fonctionnalites() {
+        return Arrays.stream(Fonctionnalite.values())
+                .map(f -> new FonctionnaliteDto(f.name(), f.getGroupe(), f.getLibelle(), f.getDescription())).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProfilAdminDto> lister() {
+        return profils.findAll().stream().sorted(ORDRE).map(this::dto).toList();
+    }
+
+    @Transactional
+    public ProfilAdminDto creer(ProfilRequest req) {
+        String nom = nettoyer(req.nom());
+        if (profils.existsByNomIgnoreCase(nom)) throw new ConflictException("Le profil « " + nom + " » existe déjà.");
+        Profil p = new Profil();
+        p.setNom(nom);
+        p.setDescription(texte(req.description()));
+        p.setActif(req.actif() == null || req.actif());
+        p.setOrdre(req.ordre() != null ? req.ordre() : profils.findAll().stream().mapToInt(Profil::getOrdre).max().orElse(0) + 1);
+        p.setFonctionnalites(codes(req.fonctionnalites()));
+        return dto(profils.save(p));
+    }
+
+    @Transactional
+    public ProfilAdminDto modifier(String id, ProfilRequest req) {
+        Profil p = trouver(id);
+        String nom = nettoyer(req.nom());
+        if (p.isSysteme()) {
+            if (!nom.equalsIgnoreCase(p.getNom())) throw new IllegalArgumentException("Le profil du propriétaire ne peut pas être renommé.");
+            if (Boolean.FALSE.equals(req.actif())) throw new IllegalArgumentException("Le profil du propriétaire reste toujours actif.");
+        } else {
+            if (!nom.equalsIgnoreCase(p.getNom()) && profils.existsByNomIgnoreCase(nom)) {
+                throw new ConflictException("Le profil « " + nom + " » existe déjà.");
+            }
+            if (!nom.equals(p.getNom())) {
+                // Les comptes portent le nom du profil : ils suivent le renommage
+                int n = utilisateurs.renommerProfil(p.getNom(), nom);
+                log.info("Profil « {} » renommé en « {} » ({} utilisateur(s))", p.getNom(), nom, n);
+                p.setNom(nom);
+            }
+            if (req.actif() != null) p.setActif(req.actif());
+            if (req.fonctionnalites() != null) p.setFonctionnalites(codes(req.fonctionnalites()));
+        }
+        p.setDescription(texte(req.description()));
+        if (req.ordre() != null) p.setOrdre(req.ordre());
+        return dto(profils.save(p));
+    }
+
+    @Transactional
+    public void supprimer(String id) {
+        Profil p = trouver(id);
+        if (p.isSysteme()) throw new ConflictException("Le profil du propriétaire ne peut pas être supprimé.");
+        long n = utilisateurs.countByUserProfileIgnoreCase(p.getNom());
+        if (n > 0) {
+            throw new ConflictException("« " + p.getNom() + " » est attribué à " + n
+                    + " utilisateur(s). Changez leur profil ou désactivez celui-ci.");
+        }
+        profils.delete(p);
+    }
+
+    // --- Démarrage
+
+    /** Crée les profils historiques s'il n'y en a aucun, puis rattache les comptes aux profils existants. */
+    @Transactional
+    public void initialiser() {
+        if (profils.count() == 0) {
+            creerDepart(PROPRIETAIRE, "Propriétaire du business : accès à tout.", true, 0, EnumSet.allOf(Fonctionnalite.class));
+            creerDepart(ADMINISTRATEUR, "Tout gérer dans le business, sauf créer des business et l'abonnement.", false, 1,
+                    EnumSet.complementOf(EnumSet.of(BUSINESS)));
+            creerDepart(GESTIONNAIRE, "Ventes, catalogue, stock, dépenses et tableau de bord.", false, 2,
+                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
+            creerDepart(VENTE, "Caisse, ventes et consultation du stock.", false, 3,
+                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR));
+        }
+        // Profil propriétaire toujours présent et complet
+        profils.findAll().stream().filter(Profil::isSysteme).forEach(p -> {
+            Set<String> tous = codes(Arrays.stream(Fonctionnalite.values()).map(Enum::name).toList());
+            if (!p.getFonctionnalites().equals(tous)) { p.setFonctionnalites(tous); profils.save(p); }
+        });
+        // Comptes créés avec une orthographe libre (« ADMIN », « administrateur »…)
+        for (String ancien : utilisateurs.profilsUtilises()) {
+            if (ancien == null) continue;
+            Optional<Profil> existant = profils.findByNomIgnoreCase(ancien.trim());
+            if (existant.isPresent()) {
+                // même profil, autre écriture (« administrateur ») : on aligne sur le nom exact
+                if (!existant.get().getNom().equals(ancien)) utilisateurs.renommerProfil(ancien, existant.get().getNom());
+                continue;
+            }
+            String cible = correspondance(ancien);
+            if (cible != null && profils.existsByNomIgnoreCase(cible)) {
+                int n = utilisateurs.renommerProfil(ancien, cible);
+                log.info("Profil d'utilisateur « {} » rattaché à « {} » ({} compte(s))", ancien, cible, n);
+            }
+        }
+    }
+
+    private static String correspondance(String profil) {
+        String p = profil.toLowerCase(Locale.ROOT);
+        if (p.contains("super")) return PROPRIETAIRE;
+        if (p.contains("admin")) return ADMINISTRATEUR;
+        if (p.contains("gestion") || p.contains("stock")) return GESTIONNAIRE;
+        if (p.contains("vente") || p.contains("vendeur")) return VENTE;
+        return null;
+    }
+
+    private void creerDepart(String nom, String description, boolean systeme, int ordre, Set<Fonctionnalite> droits) {
+        Profil p = new Profil();
+        p.setNom(nom);
+        p.setDescription(description);
+        p.setSysteme(systeme);
+        p.setOrdre(ordre);
+        p.setFonctionnalites(codes(droits.stream().map(Enum::name).toList()));
+        profils.save(p);
+    }
+
+    // --- Outils
+
+    private Profil trouver(String id) {
+        return profils.findById(id).orElseThrow(() -> new ResourceNotFoundException("Profil introuvable."));
+    }
+
+    private ProfilAdminDto dto(Profil p) {
+        return new ProfilAdminDto(p.getId(), p.getNom(), p.getDescription(), p.isSysteme(), p.isActif(), p.getOrdre(),
+                droits(p), utilisateurs.countByUserProfileIgnoreCase(p.getNom()));
+    }
+
+    /** Codes connus, dans l'ordre du catalogue. */
+    private static List<String> droits(Profil p) {
+        return Arrays.stream(Fonctionnalite.values()).map(Enum::name).filter(p.getFonctionnalites()::contains).toList();
+    }
+
+    private static Set<String> codes(Collection<String> demandes) {
+        Set<String> connus = new LinkedHashSet<>();
+        if (demandes == null) return connus;
+        for (Fonctionnalite f : Fonctionnalite.values()) if (demandes.contains(f.name())) connus.add(f.name());
+        Set<String> inconnus = new HashSet<>(demandes);
+        inconnus.removeAll(connus);
+        if (!inconnus.isEmpty()) throw new IllegalArgumentException("Fonctionnalité inconnue : " + String.join(", ", inconnus));
+        return connus;
+    }
+
+    private static String nettoyer(String nom) {
+        String n = nom == null ? "" : nom.trim().replaceAll("\\s+", " ");
+        if (n.isEmpty()) throw new IllegalArgumentException("Le nom est obligatoire.");
+        return n;
+    }
+
+    private static String texte(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+}

@@ -50,4 +50,15 @@ public final class PokibooAdminDtos {
     public record ModePaiementAdminDto(String id, String nom, String logoUrl, boolean actif, int ordre, long business) {}
 
     public record ModePaiementRequest(@NotBlank @Size(max = 60) String nom, Boolean actif, Integer ordre) {}
+
+    /** Fonctionnalité de l'app qu'un profil peut ouvrir (catalogue fixe, voir Fonctionnalite). */
+    public record FonctionnaliteDto(String code, String groupe, String libelle, String description) {}
+
+    /** Profil côté super-admin ; {@code utilisateurs} : comptes qui portent ce profil. */
+    public record ProfilAdminDto(String id, String nom, String description, boolean systeme, boolean actif, int ordre,
+                                 java.util.List<String> fonctionnalites, long utilisateurs) {}
+
+    public record ProfilRequest(@NotBlank(message = "Le nom est obligatoire.") @Size(max = 40, message = "Nom trop long (40 caractères maximum).") String nom,
+                                @Size(max = 300, message = "Description trop longue (300 caractères maximum).") String description,
+                                Boolean actif, Integer ordre, java.util.List<String> fonctionnalites) {}
 }
