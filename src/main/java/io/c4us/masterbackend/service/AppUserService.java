@@ -31,6 +31,7 @@ public class AppUserService {
     private final StructureRepo structureRepo;
     private final UserStructureRepo userStructureRepo;
     private final PasswordEncoder passwordEncoder;
+    private final ProfilService profilService;
 
     /**
      * Création d'un utilisateur et affectation à sa première structure
@@ -46,6 +47,8 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     if (user.getUserPhone() != null) {
         user.setUserPhone(user.getUserPhone().trim());
     }
+    // Le profil doit être l'un de ceux gérés par le super-admin (orthographe exacte enregistrée)
+    user.setUserProfile(profilService.nomValide(user.getUserProfile() == null ? ProfilService.VENTE : user.getUserProfile()));
 
     // 2. Double sécurité d'unicité
     if (user.getUserEmail() != null && !isEmailUnique(user.getUserEmail())) {
@@ -200,8 +203,8 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         String profil = userDetails.getUserProfile();
         boolean promotionSuperAdmin = profil != null && profil.toUpperCase().contains("SUPER")
                 && (user.getUserProfile() == null || !user.getUserProfile().toUpperCase().contains("SUPER"));
-        if (profil != null && !promotionSuperAdmin) {
-            user.setUserProfile(profil);
+        if (profil != null && !promotionSuperAdmin && !profil.equalsIgnoreCase(user.getUserProfile())) {
+            user.setUserProfile(profilService.nomValide(profil));
         }
         return appUserRepo.save(user);
     }

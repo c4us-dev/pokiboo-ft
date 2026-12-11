@@ -3,6 +3,7 @@ package io.c4us.masterbackend.saas.web;
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.*;
 import io.c4us.masterbackend.saas.service.PokibooAdminService;
 import io.c4us.masterbackend.service.ModePaiementService;
+import io.c4us.masterbackend.service.ProfilService;
 import org.springframework.web.multipart.MultipartFile;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -17,11 +18,32 @@ public class PokibooAdminController {
 
     private final PokibooAdminService service;
     private final ModePaiementService modesPaiement;
+    private final ProfilService profils;
 
-    public PokibooAdminController(PokibooAdminService service, ModePaiementService modesPaiement) {
+    public PokibooAdminController(PokibooAdminService service, ModePaiementService modesPaiement, ProfilService profils) {
         this.service = service;
         this.modesPaiement = modesPaiement;
+        this.profils = profils;
     }
+
+    // --- Profils et fonctionnalités
+
+    @GetMapping("/fonctionnalites")
+    public List<FonctionnaliteDto> fonctionnalites() { return profils.fonctionnalites(); }
+
+    @GetMapping("/profils")
+    public List<ProfilAdminDto> profils() { return profils.lister(); }
+
+    @PostMapping("/profils")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProfilAdminDto creerProfil(@Valid @RequestBody ProfilRequest req) { return profils.creer(req); }
+
+    @PutMapping("/profils/{id}")
+    public ProfilAdminDto modifierProfil(@PathVariable String id, @Valid @RequestBody ProfilRequest req) { return profils.modifier(id, req); }
+
+    @DeleteMapping("/profils/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void supprimerProfil(@PathVariable String id) { profils.supprimer(id); }
 
     // --- Modes de paiement
 

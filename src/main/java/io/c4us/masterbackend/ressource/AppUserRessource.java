@@ -20,6 +20,7 @@ import io.c4us.masterbackend.repo.AppUserRepo;
 import io.c4us.masterbackend.service.AppUserService;
 import lombok.RequiredArgsConstructor;
 
+@lombok.extern.slf4j.Slf4j
 @RestController
 @RequestMapping("/user")
 @RequiredArgsConstructor
@@ -29,10 +30,11 @@ public class AppUserRessource {
     private final PasswordEncoder passwordEncoder;
     private final io.c4us.masterbackend.config.EmailService emailService;
     private final AppUserRepo appUserRepo;
+    private final io.c4us.masterbackend.service.ProfilService profilService;
 
 
     @PostMapping
-    public ResponseEntity<AppUser> createAppUser(
+    public ResponseEntity<?> createAppUser(
             @RequestBody AppUser user,
             @RequestParam(required = false) String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
@@ -41,8 +43,8 @@ public class AppUserRessource {
             return ResponseEntity.created(URI.create("/user/" + createdUser.getId()))
                     .body(createdUser);
         } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.badRequest().build();
+            log.warn("Création d'utilisateur refusée : {}", e.getMessage());
+            return ResponseEntity.badRequest().body(Map.of("message", String.valueOf(e.getMessage())));
         }
     }
 
@@ -134,6 +136,8 @@ public class AppUserRessource {
         response.put("userName", user.getUserName());
         response.put("userPhone", user.getUserPhone());
         response.put("userProfile", user.getUserProfile());
+        // Fonctionnalités ouvertes par le profil : le web et le mobile n'affichent que celles-ci
+        response.put("fonctionnalites", profilService.droitsDe(user.getUserProfile()).fonctionnalites());
         response.put("userEmail", user.getUserEmail());
         response.put("isFirstLogin", user.getFirstLogin()); // ✅ Mis à jour (getFirstLogin au lieu de getIsFirstLogin)
         response.put("structures", structuresAssociees);
