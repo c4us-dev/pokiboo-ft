@@ -47,7 +47,11 @@ class PhotoProfilIntegrationTest {
             assertThat(nom2).isNotEqualTo(nom1);
             mvc.perform(get("/user/image/" + nom1)).andExpect(status().isNotFound());
 
-            envoyer(u.getId(), "application/pdf").andExpect(status().isBadRequest());
+            // le format vient du contenu : type annoncé quelconque accepté, PDF refusé
+            envoyer(u.getId(), "application/octet-stream").andExpect(status().isOk());
+            nom2 = users.findById(u.getId()).orElseThrow().getUserPhoto();
+            mvc.perform(multipart(HttpMethod.PUT, "/user/" + u.getId() + "/photo")
+                    .file(new MockMultipartFile("file", "x.png", "image/png", "%PDF-1.4".getBytes()))).andExpect(status().isBadRequest());
             mvc.perform(delete("/user/" + u.getId() + "/photo")).andExpect(status().isNoContent());
             assertThat(users.findById(u.getId()).orElseThrow().getUserPhoto()).isNull();
             mvc.perform(get("/user/image/" + nom2)).andExpect(status().isNotFound());

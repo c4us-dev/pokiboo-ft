@@ -295,9 +295,14 @@ private void checkUserQuotaForStructure(Structure structure) {
         return montant;
     }
 
-    /** Formats acceptés pour la photo de profil (extension du fichier enregistré). */
-    private static final java.util.Map<String, String> FORMATS_PHOTO = java.util.Map.of(
-            "image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp");
+    /** Extension d'après le contenu du fichier (le type annoncé par le téléphone n'est pas fiable) ; null si refusé. */
+    static String formatPhoto(byte[] b) {
+        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return ".png";
+        if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) return ".jpg";
+        if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return ".webp";
+        return null;
+    }
 
     /**
      * Photo de profil choisie par l'utilisateur : remplace la précédente. Le nom change à chaque envoi
@@ -307,7 +312,12 @@ private void checkUserQuotaForStructure(Structure structure) {
         AppUser user = appUserRepo.findById(id).orElseThrow(() -> new io.c4us.masterbackend.exception.ResourceNotFoundException("Utilisateur introuvable."));
         if (fichier == null || fichier.isEmpty()) throw new IllegalArgumentException("Choisissez une photo.");
         if (fichier.getSize() > 5 * 1024 * 1024) throw new IllegalArgumentException("La photo dépasse 5 Mo.");
-        String extension = FORMATS_PHOTO.get(String.valueOf(fichier.getContentType()).toLowerCase());
+        String extension;
+        try {
+            extension = formatPhoto(fichier.getBytes());
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("Photo illisible.");
+        }
         if (extension == null) throw new IllegalArgumentException("Format accepté : JPEG, PNG ou WebP.");
         String nom = "user-" + id.replaceAll("[^A-Za-z0-9-]", "") + "-" + System.currentTimeMillis() + extension;
         try {
