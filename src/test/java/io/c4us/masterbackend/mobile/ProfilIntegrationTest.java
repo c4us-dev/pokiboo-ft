@@ -3,7 +3,10 @@ package io.c4us.masterbackend.mobile;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.c4us.masterbackend.domain.AppUser;
+import io.c4us.masterbackend.domain.Profil;
 import io.c4us.masterbackend.repo.AppUserRepo;
+import io.c4us.masterbackend.repo.ProfilRepo;
+import io.c4us.masterbackend.service.ProfilService;
 import io.c4us.masterbackend.service.ProfilBootstrap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,8 @@ class ProfilIntegrationTest {
     @Autowired AppUserRepo users;
     @Autowired PasswordEncoder encoder;
     @Autowired ProfilBootstrap bootstrap;
+    @Autowired ProfilRepo profils;
+    @Autowired ProfilService service;
     @MockitoBean JavaMailSender mailSender;
 
     private final String s = UUID.randomUUID().toString().substring(0, 6);
@@ -54,18 +59,18 @@ class ProfilIntegrationTest {
     @Test
     void lesProfilsDeDepartExistentAvecLeursDroits() throws Exception {
         JsonNode tous = lire(mvc.perform(auth(get(ADMIN), token(), null)).andExpect(status().isOk()));
-        assertThat(tous.findValuesAsText("nom")).contains("Super admin", "Administrateur", "Gestionnaire de stock", "Vente");
+        assertThat(tous.findValuesAsText("nom")).contains("Administrateur", "Gérant", "Gestionnaire de stock", "Vente").doesNotContain("Super admin");
         mvc.perform(auth(get("/api/saas/plateforme/pokiboo/fonctionnalites"), token(), null))
                 .andExpect(jsonPath("$[?(@.code == 'VENTE_ANNULER')].libelle").value("Annuler une vente"));
 
         // le profil propriétaire n'est pas proposé pour un membre d'équipe
         JsonNode proposes = lire(mvc.perform(get("/profil")).andExpect(status().isOk()));
-        assertThat(proposes.findValuesAsText("nom")).contains("Vente").doesNotContain("Super admin");
+        assertThat(proposes.findValuesAsText("nom")).contains("Vente", "Gérant").doesNotContain("Administrateur");
 
         JsonNode vente = lire(mvc.perform(get("/profil/droits").param("profil", "vente")).andExpect(status().isOk()));
         assertThat(vente.get("nom").asText()).isEqualTo("Vente");
         assertThat(codes(vente)).contains("CAISSE").doesNotContain("VENTE_ANNULER", "EQUIPE");
-        assertThat(codes(lire(mvc.perform(get("/profil/droits").param("profil", "Super admin")))))
+        assertThat(codes(lire(mvc.perform(get("/profil/droits").param("profil", "Administrateur")))))
                 .contains("BUSINESS", "EQUIPE", "VENTE_ANNULER");
         assertThat(codes(lire(mvc.perform(get("/profil/droits").param("profil", "inconnu-" + s))))).isEmpty();
     }
@@ -121,7 +126,7 @@ class ProfilIntegrationTest {
         mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Patron"))).andExpect(status().isBadRequest());
         mvc.perform(auth(delete(ADMIN + "/" + id), t, null)).andExpect(status().isConflict());
         // ses droits restent complets même si on tente d'en retirer
-        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Super admin", "fonctionnalites", List.of("CAISSE"))))
+        mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Administrateur", "fonctionnalites", List.of("CAISSE"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.fonctionnalites.length()").value(13));
     }
 
@@ -135,13 +140,71 @@ class ProfilIntegrationTest {
 
         bootstrap.run(null);
 
-        assertThat(users.findById(aSupprimer.get(0)).orElseThrow().getUserProfile()).isEqualTo("Administrateur");
+        assertThat(users.findById(aSupprimer.get(0)).orElseThrow().getUserProfile()).isEqualTo("Gérant");
+    }
+
+    @Test
+    void lAncienSuperAdminDevientAdministrateurEtLAncienAdministrateurGerant() throws Exception {
+        // état d'avant : profil système « Super admin » et profil d'équipe « Administrateur »
+        // la reprise renomme tous les comptes : ceux qui existent déjà sont remis en état à la fin
+        Map<String, String> avant = new java.util.HashMap<>();
+        users.findAll().forEach(x -> avant.put(x.getId(), String.valueOf(x.getUserProfile())));
+        Profil systeme = profils.findAll().stream().filter(Profil::isSysteme).findFirst().orElseThrow();
+        systeme.setNom("Super admin");
+        profils.saveAndFlush(systeme);
+        Profil equipe = new Profil();
+        equipe.setNom("Administrateur");
+        equipe.setFonctionnalites(new java.util.HashSet<>(List.of("CAISSE")));
+        profils.saveAndFlush(equipe);
+        String proprietaire = compte("Super admin");
+        String membre = compte("Administrateur");
+
+        bootstrap.run(null);
+
+        assertThat(users.findById(proprietaire).orElseThrow().getUserProfile()).isEqualTo("Administrateur");
+        assertThat(users.findById(membre).orElseThrow().getUserProfile()).isEqualTo("Gérant");
+        assertThat(profils.findByNomIgnoreCase("Administrateur").orElseThrow().isSysteme()).isTrue();
+        assertThat(profils.findByNomIgnoreCase("Super admin")).isEmpty();
+
+        users.findAll().forEach(x -> {
+            String p = avant.get(x.getId());
+            if (p != null && !"null".equals(p) && !p.equals(x.getUserProfile())) { x.setUserProfile(p); users.save(x); }
+        });
+    }
+
+    @Test
+    void lInscriptionDonneLeProfilAdministrateurEtUnMembreNeLObtientPas() throws Exception {
+        String tel = "3" + String.valueOf(System.nanoTime()).substring(7);
+        String id = lire(mvc.perform(post("/user").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                        "userName", "Patron " + s, "userPhone", tel, "userPassword", "1234", "userProfile", "Super admin"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userProfile").value("Administrateur"))).get("id").asText();
+        aSupprimer.add(id);
+        // un ancien écran d'équipe qui demande « Administrateur » ou « Super admin » obtient « Gérant »
+        assertThat(service.nomMembre("Administrateur")).isEqualTo("Gérant");
+        assertThat(service.nomMembre("SUPER_ADMIN")).isEqualTo("Gérant");
+        assertThat(service.nomMembre(null)).isEqualTo("Vente");
+        // et la modification d'un membre ne peut pas le passer propriétaire
+        AppUser m = users.findById(compte("Vente")).orElseThrow();
+        mvc.perform(put("/user/update/" + m.getId()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                "userName", m.getUserName(), "userPhone", m.getUserPhone(), "userProfile", "Administrateur")))).andExpect(status().isOk());
+        assertThat(users.findById(m.getId()).orElseThrow().getUserProfile()).isEqualTo("Gérant");
+    }
+
+    private String compte(String profil) {
+        AppUser u = new AppUser();
+        u.setUserName("Compte " + s);
+        u.setUserPhone("2" + String.valueOf(System.nanoTime()).substring(6));
+        u.setUserProfile(profil);
+        String id = users.save(u).getId();
+        aSupprimer.add(id);
+        return id;
     }
 
     @Test
     void unMembreNePeutPasRecevoirUnProfilInconnu() throws Exception {
         mvc.perform(post("/user").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
-                        "userName", "X", "userPhone", "4" + s, "userPassword", "1234", "userProfile", "Pirate " + s))))
+                        "userName", "X", "userPhone", "4" + s, "userPassword", "1234", "userProfile", "Pirate " + s))).param("codeStructure", "INCONNU"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Profil inconnu : Pirate " + s));
     }

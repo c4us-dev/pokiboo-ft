@@ -65,8 +65,9 @@ public class CustomerRessource {
     }
 
     @GetMapping("/number/{numCust}")
-    public ResponseEntity<Customer> getCustomerByNumCust(@PathVariable String numCust) {
-        return customerService.getCustomerByNumCust(numCust)
+    public ResponseEntity<Customer> getCustomerByNumCust(@PathVariable String numCust,
+            @RequestParam(value = "structure", required = false) String structure) {
+        return customerService.getCustomerByNumCust(numCust, structure)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }

@@ -59,6 +59,12 @@ private LocalDateTime lastSyncDate;
     private LocalDateTime tokenExpiryDate;
     private String userProfile;
 
+    /** Salaire de base mensuel (FCFA) d'un employé ; la ristourne de ses ventes s'y ajoute en fin de mois. */
+    private Double salaireBase;
+
+    /** Nom du fichier de la photo de profil choisie par l'utilisateur (servie par /user/image/{nom}). */
+    private String userPhoto;
+
     // Relation Many-to-Many via la table d'association
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @ToString.Exclude 

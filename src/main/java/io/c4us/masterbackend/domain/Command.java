@@ -30,6 +30,12 @@ public class Command implements Serializable, Persistable<String> {
     private LocalDateTime lastUpdated = LocalDateTime.now();
     private boolean deleted = false;
 
+    /** Points de fidélité donnés au client pour cette vente (retirés si elle est annulée). */
+    private Double pointsAttribues = 0.0;
+    /** Ristourne due au vendeur pour cette vente (FCFA), au taux de la boutique le jour de la vente. */
+    private Double ristourne = 0.0;
+    private Double tauxRistourne = 0.0;
+
     @Version
     private Long version = 0L; // Initialisé à 0 pour forcer l'INSERT
 

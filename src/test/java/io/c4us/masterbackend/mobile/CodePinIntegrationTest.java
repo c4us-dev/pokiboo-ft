@@ -115,7 +115,8 @@ class CodePinIntegrationTest {
         mvc.perform(put("/user/update/" + user.getId()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userName\":\"X\",\"userPhone\":\"1\",\"userProfile\":\"SUPER_ADMIN\"}"))
                 .andExpect(status().isOk());
-        assertThat(repo.findById(user.getId()).orElseThrow().getUserProfile()).isEqualTo("ADMIN");
+        // jamais le profil propriétaire « Administrateur » : une ancienne demande « SUPER_ADMIN » donne « Gérant »
+        assertThat(repo.findById(user.getId()).orElseThrow().getUserProfile()).isEqualTo("Gérant");
     }
 
     private static String autre(String pin) {

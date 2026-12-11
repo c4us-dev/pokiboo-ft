@@ -151,7 +151,7 @@ class PokibooAdminIntegrationTest {
         AppUser u = new AppUser();
         u.setUserName("Awa " + s);
         u.setUserPhone("7" + Math.abs(UUID.randomUUID().getLeastSignificantBits() % 10_000_000));
-        u.setUserProfile("Super admin");
+        u.setUserProfile("Administrateur");
         u.setUserPassword("x");
         u = users.save(u);
         Structure st = new Structure();

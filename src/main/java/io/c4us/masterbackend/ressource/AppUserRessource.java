@@ -136,6 +136,7 @@ public class AppUserRessource {
         response.put("userName", user.getUserName());
         response.put("userPhone", user.getUserPhone());
         response.put("userProfile", user.getUserProfile());
+        response.put("userPhoto", user.getUserPhoto());
         // Fonctionnalités ouvertes par le profil : le web et le mobile n'affichent que celles-ci
         response.put("fonctionnalites", profilService.droitsDe(user.getUserProfile()).fonctionnalites());
         response.put("userEmail", user.getUserEmail());
@@ -303,5 +304,31 @@ public List<UserStructure> getUserStructures(@PathVariable String userId) {
         } catch (RuntimeException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+    }
+
+    /** Photo de profil de l'utilisateur (JPEG, PNG ou WebP, 5 Mo au plus). Renvoie {"userPhoto": nom}. */
+    @PutMapping(path = "/{id}/photo", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> changerPhoto(@PathVariable String id,
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ResponseEntity.ok(Map.of("userPhoto", appUserService.changerPhoto(id, file)));
+    }
+
+    @DeleteMapping("/{id}/photo")
+    public ResponseEntity<Void> retirerPhoto(@PathVariable String id) {
+        appUserService.retirerPhoto(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/image/{filename}")
+    public ResponseEntity<byte[]> photo(@PathVariable String filename) throws java.io.IOException {
+        var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
+        if (fichier.isEmpty() || !filename.startsWith("user-")) return ResponseEntity.notFound().build();
+        String n = filename.toLowerCase();
+        org.springframework.http.MediaType type = n.endsWith(".png") ? org.springframework.http.MediaType.IMAGE_PNG
+                : n.endsWith(".webp") ? org.springframework.http.MediaType.parseMediaType("image/webp")
+                : org.springframework.http.MediaType.IMAGE_JPEG;
+        return ResponseEntity.ok().contentType(type)
+                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)))
+                .body(java.nio.file.Files.readAllBytes(fichier.get()));
     }
 }
