@@ -53,6 +53,8 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     user.setUserProfile(proprietaire ? profilService.nomValide(ProfilService.PROPRIETAIRE)
             : profilService.nomMembre(user.getUserProfile()));
 
+    user.setSalaireBase(proprietaire || user.getSalaireBase() == null ? null : salaire(user.getSalaireBase()));
+
     // 2. Double sécurité d'unicité
     if (user.getUserEmail() != null && !isEmailUnique(user.getUserEmail())) {
         throw new RuntimeException("L'adresse email '" + user.getUserEmail() + "' est déjà utilisée.");
@@ -196,6 +198,7 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         user.setUserName(userDetails.getUserName());
         user.setUserPhone(userDetails.getUserPhone());
+        if (userDetails.getSalaireBase() != null) user.setSalaireBase(salaire(userDetails.getSalaireBase()));
         // Route sans authentification : un membre ne peut pas recevoir le profil propriétaire
         String profil = userDetails.getUserProfile();
         if (profil != null && !profil.equalsIgnoreCase(user.getUserProfile())) {
@@ -282,4 +285,11 @@ private void checkUserQuotaForStructure(Structure structure) {
 
 
 
+
+    private static double salaire(Double montant) {
+        if (montant.isNaN() || montant < 0 || montant > 100_000_000) {
+            throw new IllegalArgumentException("Le salaire de base doit être un montant positif.");
+        }
+        return montant;
+    }
 }

@@ -37,6 +37,7 @@ class FideliteIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired StructureRepo structures;
     @Autowired CustomerRepo clients;
+    @Autowired io.c4us.masterbackend.repo.AppUserRepo users;
     @MockitoBean JavaMailSender mailSender;
 
     private final String tel = "9" + String.valueOf(System.nanoTime()).substring(6);
@@ -106,6 +107,38 @@ class FideliteIntegrationTest {
         vendre(sans, "Espèces", 10_000, "U1", "Binta");
         assertThat(points(sans)).isZero();
         regler(a, Map.of("pointsActifs", true, "pourcentagePoints", 150)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void leSalaireDeBaseEtLaRistourneDonnentLeTotalDuMois() throws Exception {
+        String a = boutique(true);
+        regler(a, Map.of("ristourneActive", true, "tauxRistourne", 3)).andExpect(status().isOk());
+        io.c4us.masterbackend.domain.AppUser u = new io.c4us.masterbackend.domain.AppUser();
+        u.setUserName("Binta " + tel);
+        u.setUserPhone("8" + tel);
+        u.setUserProfile("Vente");
+        u.setSalaireBase(60_000.0);
+        u = users.save(u);
+        try {
+            vendre(a, "Espèces", 20_000, u.getId(), "Binta");
+            vendre(a, "PENDING", 10_000, u.getId(), "Binta");
+            // 3 % de 30 000 F = 900 F, ajoutés aux 60 000 F de salaire de base
+            mvc.perform(get("/fidelite/vendeur/" + u.getId())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nombreVentes").value(2))
+                    .andExpect(jsonPath("$.ristourne").value(900.0))
+                    .andExpect(jsonPath("$.salaireBase").value(60000.0))
+                    .andExpect(jsonPath("$.totalAVerser").value(60900.0));
+            JsonNode r = lire(mvc.perform(get("/fidelite/" + a + "/ristournes")));
+            assertThat(r.get(0).get("totalAVerser").asDouble()).isEqualTo(60900.0);
+            // salaire modifiable, jamais négatif
+            mvc.perform(put("/user/update/" + u.getId()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                    "userName", u.getUserName(), "userPhone", u.getUserPhone(), "salaireBase", 75000)))).andExpect(status().isOk());
+            assertThat(users.findById(u.getId()).orElseThrow().getSalaireBase()).isEqualTo(75000.0);
+            mvc.perform(put("/user/update/" + u.getId()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                    "userName", u.getUserName(), "userPhone", u.getUserPhone(), "salaireBase", -1)))).andExpect(status().is4xxClientError());
+        } finally {
+            users.deleteById(u.getId());
+        }
     }
 
     // ---

@@ -1,6 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.c4us.masterbackend.DTOs.FideliteDtos.ClientPoints;
+import io.c4us.masterbackend.DTOs.FideliteDtos.MonMois;
 import io.c4us.masterbackend.DTOs.FideliteDtos.Programme;
 import io.c4us.masterbackend.DTOs.FideliteDtos.RistourneVendeur;
 import io.c4us.masterbackend.service.FideliteService;
@@ -25,6 +27,12 @@ import lombok.RequiredArgsConstructor;
 public class FideliteRessource {
 
     private final FideliteService service;
+
+    /** Mois de l'utilisateur connecté : ventes, ristourne, salaire de base et total (menu « Mon profil »). */
+    @GetMapping("/vendeur/{userId}")
+    public MonMois monMois(@PathVariable String userId, @RequestParam(required = false) String mois) {
+        return service.monMois(userId, mois == null || mois.isBlank() ? null : YearMonth.parse(mois));
+    }
 
     @GetMapping("/{structureId}")
     public Programme lire(@PathVariable String structureId) {

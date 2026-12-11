@@ -2,6 +2,7 @@ package io.c4us.masterbackend.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -16,6 +17,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.c4us.masterbackend.DTOs.FideliteDtos.ClientPoints;
+import io.c4us.masterbackend.DTOs.FideliteDtos.MonMois;
+import io.c4us.masterbackend.domain.AppUser;
+import io.c4us.masterbackend.exception.ResourceNotFoundException;
+import io.c4us.masterbackend.repo.AppUserRepo;
+import io.c4us.masterbackend.repo.UserStructureRepo;
 import io.c4us.masterbackend.DTOs.FideliteDtos.Programme;
 import io.c4us.masterbackend.DTOs.FideliteDtos.RistourneVendeur;
 import io.c4us.masterbackend.domain.Command;
@@ -43,6 +49,8 @@ public class FideliteService {
     private final CustomerRepo clients;
     private final CommandRepo ventes;
     private final StructureRepo structures;
+    private final UserStructureRepo membres;
+    private final AppUserRepo utilisateurs;
 
     // --- Réglages
 
@@ -154,7 +162,10 @@ public class FideliteService {
                 .toList();
     }
 
-    /** Ristourne de chaque vendeur sur les ventes non annulées de la période [du, au] (jours inclus). */
+    /**
+     * Ce qui revient à chaque employé sur la période [du, au] (jours inclus) : ristourne de ses ventes non
+     * annulées dans la boutique, plus son salaire de base. Les membres sans vente du mois figurent aussi.
+     */
     @Transactional(readOnly = true)
     public List<RistourneVendeur> ristournes(String structureId, LocalDate du, LocalDate au) {
         LocalDate fin = au != null ? au : LocalDate.now();
@@ -163,17 +174,44 @@ public class FideliteService {
         Map<String, List<Command>> parVendeur = ventes.ventesValides(structureId, debut.atStartOfDay(), fin.plusDays(1).atStartOfDay())
                 .stream()
                 .collect(Collectors.groupingBy(v -> Objects.requireNonNullElse(v.getUserId(), ""), LinkedHashMap::new, Collectors.toList()));
+        Map<String, AppUser> equipe = new LinkedHashMap<>();
+        membres.findUsersByStructureId(structureId).forEach(u -> equipe.put(u.getId(), u));
         List<RistourneVendeur> lignes = new ArrayList<>();
         parVendeur.forEach((userId, liste) -> {
-            String nom = liste.stream().map(Command::getUserName).filter(n -> n != null && !n.isBlank())
-                    .reduce((a, b) -> b).orElse(userId.isEmpty() ? "Vendeur inconnu" : userId);
+            AppUser u = equipe.remove(userId);
+            if (u == null && !userId.isEmpty()) u = utilisateurs.findById(userId).orElse(null);
+            String nom = u != null && u.getUserName() != null ? u.getUserName()
+                    : liste.stream().map(Command::getUserName).filter(n -> n != null && !n.isBlank())
+                            .reduce((x, y) -> y).orElse(userId.isEmpty() ? "Vendeur inconnu" : userId);
             double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
-            double ristourne = liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum();
-            lignes.add(new RistourneVendeur(userId.isEmpty() ? null : userId, nom, liste.size(), montant, Math.round(ristourne * 100) / 100.0));
+            double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
+            Double salaire = u != null ? u.getSalaireBase() : null;
+            lignes.add(new RistourneVendeur(userId.isEmpty() ? null : userId, nom, liste.size(), montant, ristourne,
+                    salaire, arrondi(valeur(salaire) + ristourne)));
         });
-        lignes.sort(Comparator.comparingDouble(RistourneVendeur::ristourne).reversed()
+        // membres de l'équipe sans vente sur la période (hors propriétaire, qui n'a pas de salaire)
+        equipe.values().stream().filter(u -> !ProfilService.PROPRIETAIRE.equalsIgnoreCase(String.valueOf(u.getUserProfile())))
+                .filter(u -> !Boolean.TRUE.equals(u.getDeleted()))
+                .forEach(u -> lignes.add(new RistourneVendeur(u.getId(), u.getUserName(), 0, 0, 0, u.getSalaireBase(), valeur(u.getSalaireBase()))));
+        lignes.sort(Comparator.comparingDouble(RistourneVendeur::totalAVerser).reversed()
                 .thenComparing(RistourneVendeur::userName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         return lignes;
+    }
+
+    /** Mois d'un utilisateur ({@code mois} au format AAAA-MM, mois en cours par défaut), toutes boutiques. */
+    @Transactional(readOnly = true)
+    public MonMois monMois(String userId, YearMonth mois) {
+        AppUser u = utilisateurs.findById(userId).orElseThrow(() -> new ResourceNotFoundException("Utilisateur introuvable."));
+        YearMonth m = mois != null ? mois : YearMonth.now();
+        List<Command> liste = ventes.ventesDuVendeur(userId, m.atDay(1).atStartOfDay(), m.plusMonths(1).atDay(1).atStartOfDay());
+        double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
+        double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
+        return new MonMois(u.getId(), u.getUserName(), u.getUserProfile(), m.toString(), liste.size(), montant, ristourne,
+                u.getSalaireBase(), arrondi(valeur(u.getSalaireBase()) + ristourne));
+    }
+
+    private static double arrondi(double d) {
+        return Math.round(d * 100) / 100.0;
     }
 
     // --- Outils
