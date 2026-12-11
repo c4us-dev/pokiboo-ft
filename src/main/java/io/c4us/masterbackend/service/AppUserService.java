@@ -252,6 +252,7 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
             .active(user.getActive())
             .userProfile(user.getUserProfile())
             .salaireBase(user.getSalaireBase())
+            .userPhoto(user.getUserPhoto())
             .lastSyncDate(user.getLastSyncDate()) 
             .build();
 }
@@ -292,5 +293,50 @@ private void checkUserQuotaForStructure(Structure structure) {
             throw new IllegalArgumentException("Le salaire de base doit être un montant positif.");
         }
         return montant;
+    }
+
+    /** Formats acceptés pour la photo de profil (extension du fichier enregistré). */
+    private static final java.util.Map<String, String> FORMATS_PHOTO = java.util.Map.of(
+            "image/jpeg", ".jpg", "image/png", ".png", "image/webp", ".webp");
+
+    /**
+     * Photo de profil choisie par l'utilisateur : remplace la précédente. Le nom change à chaque envoi
+     * pour que les téléphones et navigateurs n'affichent pas l'ancienne image gardée en cache.
+     */
+    public String changerPhoto(String id, org.springframework.web.multipart.MultipartFile fichier) {
+        AppUser user = appUserRepo.findById(id).orElseThrow(() -> new io.c4us.masterbackend.exception.ResourceNotFoundException("Utilisateur introuvable."));
+        if (fichier == null || fichier.isEmpty()) throw new IllegalArgumentException("Choisissez une photo.");
+        if (fichier.getSize() > 5 * 1024 * 1024) throw new IllegalArgumentException("La photo dépasse 5 Mo.");
+        String extension = FORMATS_PHOTO.get(String.valueOf(fichier.getContentType()).toLowerCase());
+        if (extension == null) throw new IllegalArgumentException("Format accepté : JPEG, PNG ou WebP.");
+        String nom = "user-" + id.replaceAll("[^A-Za-z0-9-]", "") + "-" + System.currentTimeMillis() + extension;
+        try {
+            java.nio.file.Path dossier = java.nio.file.Paths.get(io.c4us.masterbackend.constant.Constant.PHOTO_DIRECTORY).toAbsolutePath().normalize();
+            java.nio.file.Files.createDirectories(dossier);
+            java.nio.file.Files.copy(fichier.getInputStream(), dossier.resolve(nom), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("La photo n'a pas pu être enregistrée.", e);
+        }
+        supprimerFichierPhoto(user.getUserPhoto());
+        user.setUserPhoto(nom);
+        appUserRepo.save(user);
+        return nom;
+    }
+
+    public void retirerPhoto(String id) {
+        AppUser user = appUserRepo.findById(id).orElseThrow(() -> new io.c4us.masterbackend.exception.ResourceNotFoundException("Utilisateur introuvable."));
+        supprimerFichierPhoto(user.getUserPhoto());
+        user.setUserPhoto(null);
+        appUserRepo.save(user);
+    }
+
+    private static void supprimerFichierPhoto(String nom) {
+        io.c4us.masterbackend.constant.Constant.photo(nom).ifPresent(p -> {
+            try {
+                java.nio.file.Files.deleteIfExists(p);
+            } catch (java.io.IOException ignore) {
+                // ancienne photo laissée sur le disque : sans conséquence
+            }
+        });
     }
 }
