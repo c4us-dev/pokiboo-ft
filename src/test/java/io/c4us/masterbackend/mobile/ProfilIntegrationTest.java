@@ -146,6 +146,9 @@ class ProfilIntegrationTest {
     @Test
     void lAncienSuperAdminDevientAdministrateurEtLAncienAdministrateurGerant() throws Exception {
         // état d'avant : profil système « Super admin » et profil d'équipe « Administrateur »
+        // la reprise renomme tous les comptes : ceux qui existent déjà sont remis en état à la fin
+        Map<String, String> avant = new java.util.HashMap<>();
+        users.findAll().forEach(x -> avant.put(x.getId(), String.valueOf(x.getUserProfile())));
         Profil systeme = profils.findAll().stream().filter(Profil::isSysteme).findFirst().orElseThrow();
         systeme.setNom("Super admin");
         profils.saveAndFlush(systeme);
@@ -162,6 +165,11 @@ class ProfilIntegrationTest {
         assertThat(users.findById(membre).orElseThrow().getUserProfile()).isEqualTo("Gérant");
         assertThat(profils.findByNomIgnoreCase("Administrateur").orElseThrow().isSysteme()).isTrue();
         assertThat(profils.findByNomIgnoreCase("Super admin")).isEmpty();
+
+        users.findAll().forEach(x -> {
+            String p = avant.get(x.getId());
+            if (p != null && !"null".equals(p) && !p.equals(x.getUserProfile())) { x.setUserProfile(p); users.save(x); }
+        });
     }
 
     @Test
