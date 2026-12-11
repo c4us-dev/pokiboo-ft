@@ -8,13 +8,9 @@ import io.c4us.masterbackend.DTOs.UserSalesDto;
 import io.c4us.masterbackend.config.EmailService;
 import io.c4us.masterbackend.domain.Command;
 import io.c4us.masterbackend.domain.CommandLine;
-import io.c4us.masterbackend.domain.Customer;
-import io.c4us.masterbackend.domain.SegmentRule;
 import io.c4us.masterbackend.exception.ResourceNotFoundException;
 import io.c4us.masterbackend.repo.CommandRepo;
-import io.c4us.masterbackend.repo.CustomerRepo;
 import io.c4us.masterbackend.repo.ProductRepo;
-import io.c4us.masterbackend.repo.SegmentRuleRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
 import io.c4us.masterbackend.domain.Product;
 import io.c4us.masterbackend.domain.Structure;
@@ -37,8 +33,7 @@ public class CommandService {
     private final CommandRepo commandRepo;
     private final ProductRepo productRepo;
     private final StructureRepo structureRepo;
-    private final CustomerRepo customerRepo;
-    private final SegmentRuleRepo segmentRuleRepo;
+    private final FideliteService fidelite;
     private final EmailService emailService;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
@@ -93,10 +88,13 @@ public class CommandService {
         // 4. CONFIGURATION DES MONTANTS (Crédit vs Cash)
         configurerMontants(command, commandDto);
 
-        // 5. ATTRIBUTION DES POINTS CLIENT
-        if (commandDto.getCustomerNum() != null && !commandDto.getCustomerNum().trim().isEmpty()) {
-            updateCustomerPoints(commandDto.getCustomerNum(), commandDto.getCodeStructure(), command.getTotalAmount());
-        }
+        // 5. FIDÉLITÉ : client de la boutique (créé au besoin), points sur le montant payé, ristourne du vendeur
+        fidelite.client(commandDto.getCustomerNum(), commandDto.getCustomerName(), commandDto.getCodeStructure())
+                .ifPresent(client -> crediterPoints(command, client, command.getTotalAmount()));
+        double taux = fidelite.tauxRistourne(commandDto.getCodeStructure());
+        double montantVente = valeur(command.getTotalAmount()) + valeur(command.getTotalCredit());
+        command.setTauxRistourne(taux);
+        command.setRistourne(Math.round(montantVente * taux) / 100.0);
 
         // 6. SAUVEGARDE
         try {
@@ -109,50 +107,18 @@ public class CommandService {
         }
     }
 
-    /**
-     * Calcule et met à jour les points fidélité du client
-     */
- private void updateCustomerPoints(String phone, String codeStructure, Double amountPaid) {
-    if (amountPaid == null || amountPaid <= 0) {
-        return;
+    /** Points gagnés pour {@code montantPaye}, ajoutés au client et notés sur la vente (pour l'annulation). */
+    private void crediterPoints(Command command, io.c4us.masterbackend.domain.Customer client, Double montantPaye) {
+        double points = fidelite.points(command.getCodeStructure(), valeur(montantPaye));
+        if (points <= 0) return;
+        fidelite.crediter(client, points);
+        command.setPointsAttribues(valeur(command.getPointsAttribues()) + points);
+        log.info("⭐ {} point(s) pour le client {} (boutique {})", points, client.getNumCust(), command.getCodeStructure());
     }
 
-    Optional<Customer> customerOpt = customerRepo.findByNumCustAndCodeStructure(phone, codeStructure);
-    if (customerOpt.isEmpty()) {
-        log.warn("⚠️ Client introuvable avec le numéro {} pour la structure {}", phone, codeStructure);
-        return;
+    private static double valeur(Double d) {
+        return d == null ? 0 : d;
     }
-
-    Customer customer = customerOpt.get();
-    String segmentName = customer.getSegment() != null ? customer.getSegment() : "STANDARD";
-
-    Optional<SegmentRule> ruleOpt = segmentRuleRepo.findBySegmentName(segmentName);
-
-    if (ruleOpt.isPresent()) {
-        SegmentRule rule = ruleOpt.get();
-
-        if (amountPaid >= rule.getMinAmountOrder()) {
-            double rate = (rule.getConversionRate() != null && rule.getConversionRate() > 0) ? rule.getConversionRate() : 1000.0;
-            double pointsEarnedPerUnit = rule.getPointsEarned() != null ? rule.getPointsEarned() : 1.0;
-
-            // 💥 CALCUL EN DOUBLE (autorise les décimales comme 1.5, 2.5)
-            double earnedPoints = (amountPaid / rate) * pointsEarnedPerUnit;
-
-            if (earnedPoints > 0) {
-                double currentPoints = customer.getNombreDePoints() != null ? customer.getNombreDePoints() : 0.0;
-                
-                // Mettre à jour avec le total en Double
-                customer.setNombreDePoints(currentPoints + earnedPoints);
-                customerRepo.save(customer);
-
-                log.info("⭐ {} points attribués au client {} (Segment: {}). Nouveau solde: {}",
-                        earnedPoints, customer.getCustomerName(), segmentName, customer.getNombreDePoints());
-            }
-        }
-    } else {
-        log.warn("⚠️ Aucune règle de fidélité trouvée pour le segment {}", segmentName);
-    }
-}
 
     private void configurerMontants(Command command, CommandDto dto) {
         String method = dto.getPaymentMethod() != null ? dto.getPaymentMethod().toLowerCase() : "";
@@ -213,6 +179,13 @@ public class CommandService {
                         productRepo.save(product);
                     });
         }
+        // Points de cette vente retirés au client
+        double points = valeur(command.getPointsAttribues());
+        if (points > 0) {
+            fidelite.client(command.getCustomerNum(), command.getCustomerName(), command.getCodeStructure())
+                    .ifPresent(client -> fidelite.crediter(client, -points));
+            command.setPointsAttribues(0.0);
+        }
         command.setStatus("CANCELLED");
         command.setLastUpdated(LocalDateTime.now());
         return commandRepo.save(command);
@@ -237,10 +210,10 @@ public class CommandService {
             command.setStatus("COMPLETED");
         }
 
-        // Attribution des points sur le règlement de crédit effectué
-        if (command.getCustomerNum() != null) {
-            updateCustomerPoints(command.getCustomerNum(), command.getCodeStructure(), amountPaid);
-        }
+        // Points sur le montant réglé
+        final double regle = amountPaid;
+        fidelite.client(command.getCustomerNum(), command.getCustomerName(), command.getCodeStructure())
+                .ifPresent(client -> crediterPoints(command, client, regle));
 
         return commandRepo.save(command);
     }

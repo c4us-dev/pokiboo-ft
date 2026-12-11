@@ -48,54 +48,49 @@ public class CustomerService {
     }
 
     public Customer updateCustomer(Customer newCustomer) {
-        try {
-            Optional<Customer> existingCustomerOpt = customerRepo.findById(newCustomer.getId());
-            
-            Customer customerToSave;
-            if (existingCustomerOpt.isPresent()) {
-                customerToSave = existingCustomerOpt.get();
-                customerToSave.setCustomerName(newCustomer.getCustomerName());
-                customerToSave.setNumCust(newCustomer.getNumCust());
-                customerToSave.setCodePin(newCustomer.getCodePin());
-                customerToSave.setVersion(newCustomer.getVersion());
-                
-                // ✅ Mise à jour du codeStructure si présent
-                if (newCustomer.getCodeStructure() != null) {
-                    customerToSave.setCodeStructure(newCustomer.getCodeStructure());
-                }
-            } else {
-                customerToSave = newCustomer;
-            }
-            
-            return customerRepo.save(customerToSave);
-            
-        } catch (Exception exception) {
-            log.error("Erreur lors de la mise à jour/création du client : {}", exception.getMessage(), exception);
-            throw new RuntimeException("Erreur updateCustomer: " + exception.getMessage(), exception);
-        }
+        Optional<Customer> existant = newCustomer.getId() == null ? Optional.empty() : customerRepo.findById(newCustomer.getId());
+        if (existant.isEmpty()) return createCustomer(newCustomer);
+        Customer c = existant.get();
+        appliquer(c, newCustomer);
+        return customerRepo.save(c);
     }
 
+    /**
+     * Client d'une boutique : un même numéro peut être client de plusieurs boutiques, chacune avec sa fiche
+     * et ses points. Si la boutique a déjà ce numéro (créé par une vente, ou depuis un autre téléphone),
+     * on met à jour cette fiche plutôt que d'en créer une seconde. Les points ne viennent que des ventes.
+     */
     public Customer createCustomer(Customer customer) {
-        Optional<Customer> existing = customerRepo.findById(customer.getId());
-        
-        if (existing.isPresent()) {
-            Customer customerToUpdate = existing.get();
-            customerToUpdate.setCustomerName(customer.getCustomerName());
-            customerToUpdate.setNumCust(customer.getNumCust());
-            customerToUpdate.setCodePin(customer.getCodePin());
-            
-            // ✅ Mise à jour du codeStructure si présent
-            if (customer.getCodeStructure() != null) {
-                customerToUpdate.setCodeStructure(customer.getCodeStructure());
-            }
-            return customerRepo.save(customerToUpdate);
+        Optional<Customer> existant = customer.getId() == null ? Optional.empty() : customerRepo.findById(customer.getId());
+        if (existant.isEmpty() && customer.getNumCust() != null && customer.getCodeStructure() != null) {
+            existant = customerRepo.findAllByNumCustAndCodeStructure(customer.getNumCust().trim(), customer.getCodeStructure())
+                    .stream().findFirst();
         }
-        
-        customer.setVersion(null); 
+        if (existant.isPresent()) {
+            Customer c = existant.get();
+            appliquer(c, customer);
+            return customerRepo.save(c);
+        }
+        if (customer.getId() == null || customer.getId().isBlank()) customer.setId("CUST-" + java.util.UUID.randomUUID());
+        if (customer.getNumCust() != null) customer.setNumCust(customer.getNumCust().trim());
+        customer.setNombreDePoints(0.0);
+        customer.setVersion(null);
         return customerRepo.save(customer);
     }
 
-    public Optional<Customer> getCustomerByNumCust(String numCust) {
-        return customerRepo.findByNumCust(numCust);
+    /** Nom, numéro et code ; jamais les points (calculés par le serveur à chaque vente). */
+    private static void appliquer(Customer cible, Customer source) {
+        if (source.getCustomerName() != null && !source.getCustomerName().isBlank()) cible.setCustomerName(source.getCustomerName().trim());
+        if (source.getNumCust() != null && !source.getNumCust().isBlank()) cible.setNumCust(source.getNumCust().trim());
+        if (source.getCodePin() != null) cible.setCodePin(source.getCodePin());
+        if (cible.getCodeStructure() == null && source.getCodeStructure() != null) cible.setCodeStructure(source.getCodeStructure());
+    }
+
+    /** Client par numéro, dans la boutique indiquée (sinon le plus ancien, toutes boutiques). */
+    public Optional<Customer> getCustomerByNumCust(String numCust, String codeStructure) {
+        if (codeStructure != null && !codeStructure.isBlank()) {
+            return customerRepo.findAllByNumCustAndCodeStructure(numCust.trim(), codeStructure).stream().findFirst();
+        }
+        return customerRepo.findFirstByNumCustOrderByCreatedDateAsc(numCust.trim());
     }
 }

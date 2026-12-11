@@ -47,8 +47,11 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     if (user.getUserPhone() != null) {
         user.setUserPhone(user.getUserPhone().trim());
     }
-    // Le profil doit être l'un de ceux gérés par le super-admin (orthographe exacte enregistrée)
-    user.setUserProfile(profilService.nomValide(user.getUserProfile() == null ? ProfilService.VENTE : user.getUserProfile()));
+    // Inscription (sans business) : compte propriétaire, profil « Administrateur ». Le seul super-admin est
+    // le compte de la plateforme défini dans l'environnement. Membre d'un business : un profil d'équipe.
+    boolean proprietaire = codeStructureCible == null || codeStructureCible.trim().isEmpty();
+    user.setUserProfile(proprietaire ? profilService.nomValide(ProfilService.PROPRIETAIRE)
+            : profilService.nomMembre(user.getUserProfile()));
 
     // 2. Double sécurité d'unicité
     if (user.getUserEmail() != null && !isEmailUnique(user.getUserEmail())) {
@@ -58,18 +61,12 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
         throw new RuntimeException("Le numéro de téléphone '" + user.getUserPhone() + "' est déjà utilisé.");
     }
 
-    boolean isSuperAdmin = "Super admin".equalsIgnoreCase(user.getUserProfile());
     String clearPassword = user.getUserPassword();
-
-    // Validation de la structure obligatoire pour les comptes enfants
-    if (!isSuperAdmin && (codeStructureCible == null || codeStructureCible.trim().isEmpty())) {
-        throw new RuntimeException("Impossible de créer un profil utilisateur sans l'associer à une structure valide.");
-    }
 
     Structure structureCible = null;
 
     // 🔹 VÉRIFICATION DE LA STRUCTURE ET DU QUOTA
-    if (!isSuperAdmin) {
+    if (!proprietaire) {
         String cleanCodeStruct = codeStructureCible.trim().toUpperCase();
         
         structureCible = structureRepo.findByCodeStructure(cleanCodeStruct)
@@ -85,7 +82,7 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     user.setConfirmationToken(generateAndSetToken(user));
 
     // 4. Génération séquentielle du Code Utilisateur
-    if (isSuperAdmin) {
+    if (proprietaire) {
         long globalAdminCount = appUserRepo.countByCodeUserStartingWith("ROOT_") + 1;
         user.setCodeUser(String.format("ROOT_%04d", globalAdminCount));
     } else {
@@ -98,7 +95,7 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     AppUser savedUser = appUserRepo.save(user);
 
     // 6. Création du lien associatif si ce n'est pas un Super Admin
-    if (!isSuperAdmin && structureCible != null) {
+    if (!proprietaire && structureCible != null) {
         UserStructure link = new UserStructure();
         link.setUser(savedUser);
         link.setStructure(structureCible);
@@ -199,12 +196,10 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         user.setUserName(userDetails.getUserName());
         user.setUserPhone(userDetails.getUserPhone());
-        // Route sans authentification : on ne laisse pas promouvoir un compte en SUPER_ADMIN
+        // Route sans authentification : un membre ne peut pas recevoir le profil propriétaire
         String profil = userDetails.getUserProfile();
-        boolean promotionSuperAdmin = profil != null && profil.toUpperCase().contains("SUPER")
-                && (user.getUserProfile() == null || !user.getUserProfile().toUpperCase().contains("SUPER"));
-        if (profil != null && !promotionSuperAdmin && !profil.equalsIgnoreCase(user.getUserProfile())) {
-            user.setUserProfile(profilService.nomValide(profil));
+        if (profil != null && !profil.equalsIgnoreCase(user.getUserProfile())) {
+            user.setUserProfile(profilService.nomMembre(profil));
         }
         return appUserRepo.save(user);
     }

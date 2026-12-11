@@ -89,5 +89,5 @@ app:
     email: admin@admin.com
     phone: "76174849"
     password: ${ADMIN_PASSWORD:test}
-    profile: administrateur
+    profile: Gérant
     structure: DEFAULT

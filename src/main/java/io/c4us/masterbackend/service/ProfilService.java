@@ -28,9 +28,15 @@ public class ProfilService {
 
     private static final Logger log = LoggerFactory.getLogger(ProfilService.class);
 
-    /** Profil du propriétaire d'un business, créé à l'inscription (nom utilisé aussi par AppUserService). */
-    public static final String PROPRIETAIRE = "Super admin";
-    public static final String ADMINISTRATEUR = "Administrateur";
+    /**
+     * Profil de tout compte créé à l'inscription (propriétaire d'un business). Le seul super-admin est le
+     * compte de la plateforme défini dans l'environnement (SUPERADMIN_EMAIL), qui n'est pas un profil de l'app.
+     */
+    public static final String PROPRIETAIRE = "Administrateur";
+    /** Ancien nom du profil propriétaire, avant qu'il ne devienne « Administrateur ». */
+    static final String ANCIEN_PROPRIETAIRE = "Super admin";
+    /** Membre qui gère tout le business sauf les business et l'abonnement (ancien « Administrateur » d'équipe). */
+    public static final String GERANT = "Gérant";
     public static final String GESTIONNAIRE = "Gestionnaire de stock";
     public static final String VENTE = "Vente";
 
@@ -139,29 +145,36 @@ public class ProfilService {
 
     // --- Démarrage
 
-    /** Crée les profils historiques s'il n'y en a aucun, puis rattache les comptes aux profils existants. */
+    /**
+     * Crée les profils de départ s'il n'y en a aucun, passe l'ancien profil « Super admin » à « Administrateur »
+     * (l'ancien « Administrateur » d'équipe devient « Gérant »), puis rattache les comptes aux profils existants.
+     */
     @Transactional
     public void initialiser() {
+        boolean reprise = false;
         if (profils.count() == 0) {
-            creerDepart(PROPRIETAIRE, "Propriétaire du business : accès à tout.", true, 0, EnumSet.allOf(Fonctionnalite.class));
-            creerDepart(ADMINISTRATEUR, "Tout gérer dans le business, sauf créer des business et l'abonnement.", false, 1,
-                    EnumSet.complementOf(EnumSet.of(BUSINESS)));
+            creerDepart(PROPRIETAIRE, DESCRIPTION_PROPRIETAIRE, true, 0, EnumSet.allOf(Fonctionnalite.class));
+            creerDepart(GERANT, DESCRIPTION_GERANT, false, 1, EnumSet.complementOf(EnumSet.of(BUSINESS)));
             creerDepart(GESTIONNAIRE, "Ventes, catalogue, stock, dépenses et tableau de bord.", false, 2,
                     EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
             creerDepart(VENTE, "Caisse, ventes et consultation du stock.", false, 3,
                     EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR));
+            reprise = true;
+        } else {
+            reprise = renommerProprietaire();
         }
         // Profil propriétaire toujours présent et complet
         profils.findAll().stream().filter(Profil::isSysteme).forEach(p -> {
             Set<String> tous = codes(Arrays.stream(Fonctionnalite.values()).map(Enum::name).toList());
             if (!p.getFonctionnalites().equals(tous)) { p.setFonctionnalites(tous); profils.save(p); }
         });
-        // Comptes créés avec une orthographe libre (« ADMIN », « administrateur »…)
+        if (reprise) reprendreComptes();
+        // Comptes créés avec une orthographe libre (« vendeur », « VENTE »…)
         for (String ancien : utilisateurs.profilsUtilises()) {
             if (ancien == null) continue;
             Optional<Profil> existant = profils.findByNomIgnoreCase(ancien.trim());
             if (existant.isPresent()) {
-                // même profil, autre écriture (« administrateur ») : on aligne sur le nom exact
+                // même profil, autre écriture : on aligne sur le nom exact
                 if (!existant.get().getNom().equals(ancien)) utilisateurs.renommerProfil(ancien, existant.get().getNom());
                 continue;
             }
@@ -173,13 +186,69 @@ public class ProfilService {
         }
     }
 
+    private static final String DESCRIPTION_PROPRIETAIRE = "Compte créé à l'inscription, propriétaire de ses business : accès à tout.";
+    private static final String DESCRIPTION_GERANT = "Tout gérer dans le business, sauf créer des business et l'abonnement.";
+
+    /** Ancien profil système « Super admin » renommé « Administrateur » ; l'ancien « Administrateur » devient « Gérant ». */
+    private boolean renommerProprietaire() {
+        Optional<Profil> ancien = profils.findByNomIgnoreCase(ANCIEN_PROPRIETAIRE).filter(Profil::isSysteme);
+        if (ancien.isEmpty()) return false;
+        profils.findByNomIgnoreCase(PROPRIETAIRE).filter(p -> !p.isSysteme()).ifPresent(admin -> {
+            if (profils.existsByNomIgnoreCase(GERANT)) {
+                profils.delete(admin);
+            } else {
+                admin.setNom(GERANT);
+                admin.setDescription(DESCRIPTION_GERANT);
+                profils.save(admin);
+            }
+            profils.flush();
+        });
+        Profil p = ancien.get();
+        p.setNom(PROPRIETAIRE);
+        p.setDescription(DESCRIPTION_PROPRIETAIRE);
+        profils.saveAndFlush(p);
+        log.info("Profil propriétaire « {} » renommé « {} »", ANCIEN_PROPRIETAIRE, PROPRIETAIRE);
+        return true;
+    }
+
+    /**
+     * Reprise unique des comptes d'avant la gestion des profils : les comptes « admin » d'équipe deviennent
+     * « Gérant » avant que les propriétaires (« Super admin ») ne deviennent « Administrateur ».
+     */
+    private void reprendreComptes() {
+        List<String> noms = utilisateurs.profilsUtilises().stream().filter(Objects::nonNull).toList();
+        for (boolean proprietaires : new boolean[] {false, true}) {
+            for (String nom : noms) {
+                String bas = nom.toLowerCase(Locale.ROOT);
+                if (bas.contains("super") != proprietaires) continue;
+                String cible = proprietaires ? PROPRIETAIRE : bas.contains("admin") ? GERANT : null;
+                if (cible != null && !nom.equals(cible)) {
+                    int n = utilisateurs.renommerProfil(nom, cible);
+                    log.info("Comptes « {} » passés en « {} » ({} compte(s))", nom, cible, n);
+                }
+            }
+        }
+    }
+
     private static String correspondance(String profil) {
         String p = profil.toLowerCase(Locale.ROOT);
         if (p.contains("super")) return PROPRIETAIRE;
-        if (p.contains("admin")) return ADMINISTRATEUR;
+        if (p.contains("gérant") || p.contains("gerant") || p.contains("admin")) return GERANT;
         if (p.contains("gestion") || p.contains("stock")) return GESTIONNAIRE;
         if (p.contains("vente") || p.contains("vendeur")) return VENTE;
         return null;
+    }
+
+    /**
+     * Profil d'un membre ajouté à un business : jamais le profil propriétaire (une demande
+     * « Administrateur » ou « Super admin » d'une ancienne version de l'app donne « Gérant »).
+     */
+    @Transactional(readOnly = true)
+    public String nomMembre(String nom) {
+        if (nom == null || nom.isBlank()) return VENTE;
+        Optional<Profil> p = profils.findByNomIgnoreCase(nom.trim());
+        if (nom.toLowerCase(Locale.ROOT).contains("super") || p.map(Profil::isSysteme).orElse(false)) return nomValide(GERANT);
+        return nomValide(nom);
     }
 
     private void creerDepart(String nom, String description, boolean systeme, int ordre, Set<Fonctionnalite> droits) {

@@ -15,6 +15,12 @@ public interface CommandRepo extends JpaRepository<Command, String> { // 👈 Ch
 
         List<Command> findByCodeStructure(String codeStructure);
 
+        /** Ventes non annulées d'une boutique sur une période (ristournes des vendeurs). */
+        @Query("SELECT c FROM Command c WHERE c.codeStructure = :code AND c.status <> 'CANCELLED' "
+                        + "AND c.orderDate >= :du AND c.orderDate < :au")
+        List<Command> ventesValides(@Param("code") String code, @Param("du") LocalDateTime du,
+                        @Param("au") LocalDateTime au);
+
         /**
          * SYNCHRONISATION (OFFLINE) :
          * Récupère les commandes créées/modifiées depuis la dernière synchro.

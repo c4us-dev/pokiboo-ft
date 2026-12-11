@@ -11,7 +11,9 @@ public interface CustomerRepo extends JpaRepository<Customer, String>{
     
     @SuppressWarnings("null")
     Optional<Customer> findById(String id);
-    Optional<Customer> findByNumCust(String numCust);
+    Optional<Customer> findFirstByNumCustOrderByCreatedDateAsc(String numCust);
    List<Customer> findByCodeStructure(String codeStructure); 
-   Optional<Customer> findByNumCustAndCodeStructure(String numCust, String codeStructure);// ✅ À ajouter si ce n'est pas déjà fait
+   Optional<Customer> findByNumCustAndCodeStructure(String numCust, String codeStructure);
+   List<Customer> findAllByNumCustAndCodeStructure(String numCust, String codeStructure);
+   List<Customer> findByCodeStructureOrderByNombreDePointsDesc(String codeStructure);
 }
