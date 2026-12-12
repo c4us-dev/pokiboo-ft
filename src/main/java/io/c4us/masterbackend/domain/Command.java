@@ -43,6 +43,9 @@ public class Command implements Serializable, Persistable<String> {
     private Boolean valideParQr;
     /** Code QR refusé à la synchronisation (code changé, droit retiré…) : à vérifier par l'administrateur. */
     private Boolean validationSignalee;
+    /** Qui a annulé la commande (vendeur pour sa commande non validée, ou gérant). */
+    private String annuleePar;
+    private String annuleeParNom;
 
     @Version
     private Long version = 0L; // Initialisé à 0 pour forcer l'INSERT

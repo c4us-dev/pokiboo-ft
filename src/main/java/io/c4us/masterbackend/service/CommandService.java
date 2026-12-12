@@ -6,6 +6,8 @@ import org.springframework.transaction.annotation.Transactional;
 import io.c4us.masterbackend.DTOs.CommandDto;
 import io.c4us.masterbackend.DTOs.UserSalesDto;
 import io.c4us.masterbackend.config.EmailService;
+import io.c4us.masterbackend.constant.Fonctionnalite;
+import io.c4us.masterbackend.domain.AppUser;
 import io.c4us.masterbackend.domain.Command;
 import io.c4us.masterbackend.domain.CommandLine;
 import io.c4us.masterbackend.exception.ResourceNotFoundException;
@@ -37,6 +39,7 @@ public class CommandService {
     private final CodeValidationService codesValidation;
     private final io.c4us.masterbackend.repo.AppUserRepo utilisateurs;
     private final EmailService emailService;
+    private final ProfilService profils;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
 
@@ -173,9 +176,31 @@ public class CommandService {
 
     @Transactional
     public Command cancelOrder(String commandId) {
+        return cancelOrder(commandId, null);
+    }
+
+    /**
+     * Annulation. Le droit « Annuler une vente » permet d'annuler toute vente ; sans ce droit, un vendeur
+     * peut annuler sa propre commande tant qu'elle n'est pas validée (non réglée, rien encaissé).
+     * {@code userId} absent : anciennes versions des applications, acceptées telles quelles.
+     */
+    public Command cancelOrder(String commandId, String userId) {
         Command command = findCommandById(commandId);
         if ("CANCELLED".equals(command.getStatus()))
             return command;
+
+        if (userId != null && !userId.isBlank()) {
+            AppUser u = utilisateurs.findById(userId)
+                    .orElseThrow(() -> new IllegalArgumentException("Utilisateur inconnu."));
+            if (!peutAnnulerToutes(u)) {
+                if (!userId.equals(command.getUserId()))
+                    throw new IllegalArgumentException("Vous ne pouvez annuler que vos propres commandes.");
+                if (!nonValidee(command))
+                    throw new IllegalArgumentException("Commande déjà payée : seul le gérant peut l'annuler.");
+            }
+            command.setAnnuleePar(u.getId());
+            command.setAnnuleeParNom(u.getUserName());
+        }
 
         for (CommandLine item : command.getItems()) {
             trouverProduit(item.getProductId(), item.getProductName(), command.getCodeStructure())
@@ -195,6 +220,15 @@ public class CommandService {
         command.setStatus("CANCELLED");
         command.setLastUpdated(LocalDateTime.now());
         return commandRepo.save(command);
+    }
+
+    private boolean peutAnnulerToutes(AppUser u) {
+        return profils.droitsDe(u.getUserProfile()).fonctionnalites().contains(Fonctionnalite.VENTE_ANNULER.name());
+    }
+
+    /** Commande non réglée, sans rien d'encaissé. */
+    static boolean nonValidee(Command c) {
+        return "PENDING".equals(c.getStatus()) && valeur(c.getTotalAmount()) <= 0;
     }
 
     @Transactional

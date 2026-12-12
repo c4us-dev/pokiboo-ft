@@ -103,6 +103,45 @@ class CodeValidationIntegrationTest {
         }
     }
 
+    @Test
+    void leVendeurAnnuleSaCommandeTantQuElleNEstPasValidee() throws Exception {
+        Structure s = new Structure();
+        s.setNomStructure("Boutique annulation " + UUID.randomUUID());
+        s.setCodeStructure("A" + UUID.randomUUID().toString().substring(0, 5));
+        s = structures.save(s);
+        AppUser gerant = membre(s, "Gérante", "Gérant");
+        AppUser vendeur = membre(s, "Vendeur", "Vente sans caisse " + UUID.randomUUID().toString().substring(0, 4));
+        AppUser autre = membre(s, "Autre vendeur", "Vente sans caisse " + UUID.randomUUID().toString().substring(0, 4));
+        try {
+            // sa commande non validée : annulée, avec la trace
+            String cmd = commande(s, vendeur);
+            annuler(cmd, vendeur.getId()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"))
+                    .andExpect(jsonPath("$.annuleeParNom").value(vendeur.getUserName()));
+            annuler(cmd, vendeur.getId()).andExpect(status().isOk());   // deuxième envoi (synchro) sans erreur
+
+            // la commande d'un autre : refusée
+            String cmd2 = commande(s, vendeur);
+            annuler(cmd2, autre.getId()).andExpect(status().isBadRequest());
+
+            // payée : refusée au vendeur, acceptée pour le gérant
+            regler(cmd2, gerant.getId(), null);
+            annuler(cmd2, vendeur.getId()).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Commande déjà payée : seul le gérant peut l'annuler."));
+            annuler(cmd2, gerant.getId()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.annuleePar").value(gerant.getId()));
+        } finally {
+            commandes.findByCodeStructure(s.getIdStructure()).forEach(commandes::delete);
+            membres.findAll().stream().filter(m -> m.getUser() != null && crees.contains(m.getUser().getId())).forEach(membres::delete);
+            crees.forEach(users::deleteById);
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions annuler(String cmd, String userId) throws Exception {
+        return mvc.perform(put("/command/" + cmd + "/cancel").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", userId))));
+    }
+
     private AppUser membre(Structure s, String nom, String profil) {
         AppUser u = new AppUser();
         u.setUserName(nom + " " + UUID.randomUUID().toString().substring(0, 4));

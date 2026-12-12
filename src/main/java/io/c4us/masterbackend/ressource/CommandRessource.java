@@ -104,10 +104,10 @@ public class CommandRessource {
     }
 
     @PutMapping("/{id}/cancel")
-    public ResponseEntity<Command> cancelCommand(@PathVariable String id) {
-        // System.out.println(">>> REQUETE SETTLE RECUE : ID=" + id + ", Montant=" +
-        // dto.getAmountPaid());
-        Command updatedCommand = commandService.cancelOrder(id);
+    public ResponseEntity<Command> cancelCommand(@PathVariable String id,
+            @RequestBody(required = false) java.util.Map<String, String> corps) {
+        String userId = corps == null ? null : corps.get("userId");
+        Command updatedCommand = commandService.cancelOrder(id, userId);
         return ResponseEntity.ok(updatedCommand);
     }
 
