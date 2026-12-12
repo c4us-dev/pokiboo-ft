@@ -15,6 +15,7 @@ public enum Fonctionnalite {
     CATALOGUE("Stock et catalogue", "Gérer le catalogue", "Créer, modifier, masquer produits et catégories."),
     DEPENSES("Gestion", "Enregistrer les dépenses", "Saisir et consulter les dépenses du business."),
     TABLEAU_BORD("Gestion", "Tableau de bord", "Chiffre d'affaires, marges et statistiques."),
+    PAIE("Gestion", "Payer les salaires", "Payer le salaire de base et la ristourne des employés, imprimer les reçus de paie."),
     EQUIPE("Administration", "Gérer l'équipe", "Ajouter, modifier ou désactiver les membres."),
     REGLAGES("Administration", "Réglages du business", "Informations du business et modes de paiement acceptés."),
     BUSINESS("Administration", "Gérer les business", "Créer, modifier, désactiver un business et gérer l'abonnement.");
