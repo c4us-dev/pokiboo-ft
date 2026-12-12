@@ -24,6 +24,17 @@ public class CustomerService {
     @Autowired
     private CustomerRepo customerRepo;
 
+    /**
+     * Points clients pas encore proposés : les fiches (numéro de téléphone) envoyées par les téléphones
+     * ne sont pas enregistrées. À repasser à false avec le programme de points (prochaine version).
+     */
+    static final boolean FICHES_CLIENTS_COUPEES = true;
+
+    private static Customer ignorer(Customer customer) {
+        log.info("Fiche client non enregistrée : programme de points pas encore proposé");
+        return customer;
+    }
+
     public Customer delCustomer(String id) {
         try {
             Customer customer = getCustomer(id);
@@ -48,6 +59,7 @@ public class CustomerService {
     }
 
     public Customer updateCustomer(Customer newCustomer) {
+        if (FICHES_CLIENTS_COUPEES) return ignorer(newCustomer);
         Optional<Customer> existant = newCustomer.getId() == null ? Optional.empty() : customerRepo.findById(newCustomer.getId());
         if (existant.isEmpty()) return createCustomer(newCustomer);
         Customer c = existant.get();
@@ -61,6 +73,7 @@ public class CustomerService {
      * on met à jour cette fiche plutôt que d'en créer une seconde. Les points ne viennent que des ventes.
      */
     public Customer createCustomer(Customer customer) {
+        if (FICHES_CLIENTS_COUPEES) return ignorer(customer);
         Optional<Customer> existant = customer.getId() == null ? Optional.empty() : customerRepo.findById(customer.getId());
         if (existant.isEmpty() && customer.getNumCust() != null && customer.getCodeStructure() != null) {
             existant = customerRepo.findAllByNumCustAndCodeStructure(customer.getNumCust().trim(), customer.getCodeStructure())
