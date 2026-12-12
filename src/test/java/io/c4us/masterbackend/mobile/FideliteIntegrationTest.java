@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.c4us.masterbackend.domain.Structure;
 import io.c4us.masterbackend.repo.CustomerRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -37,12 +38,14 @@ class FideliteIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired StructureRepo structures;
     @Autowired CustomerRepo clients;
+    @Autowired io.c4us.masterbackend.repo.CommandRepo commandes;
     @Autowired io.c4us.masterbackend.repo.AppUserRepo users;
     @MockitoBean JavaMailSender mailSender;
 
     private final String tel = "9" + String.valueOf(System.nanoTime()).substring(6);
 
     @Test
+    @Disabled("Points clients : prochaine version (numéro du client pas encore collecté)")
     void chaqueBoutiqueDonneSesPointsEtLaRistourneDuVendeur() throws Exception {
         String a = boutique(true), b = boutique(true);
         // A : 2 % en points, ristourne 5 % ; B : 1 point par tranche de 1 000 F à partir de 2 000 F
@@ -73,6 +76,7 @@ class FideliteIntegrationTest {
     }
 
     @Test
+    @Disabled("Points clients : prochaine version (numéro du client pas encore collecté)")
     void creditAnnulationEtAbonnement() throws Exception {
         String a = boutique(true);
         regler(a, Map.of("pointsActifs", true, "modePoints", "POURCENTAGE", "pourcentagePoints", 10,
@@ -107,6 +111,19 @@ class FideliteIntegrationTest {
         vendre(sans, "Espèces", 10_000, "U1", "Binta");
         assertThat(points(sans)).isZero();
         regler(a, Map.of("pointsActifs", true, "pourcentagePoints", 150)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void leNumeroDuClientNEstPasGarde() throws Exception {
+        String a = boutique(true);
+        regler(a, Map.of("pointsActifs", true, "modePoints", "POURCENTAGE", "pourcentagePoints", 2)).andExpect(status().isOk());
+        // une ancienne version de l'application envoie encore le numéro : la vente garde le nom, pas le numéro
+        String id = vendre(a, "PENDING", 5_000, "U1", "Binta");
+        assertThat(commandes.findById(id).orElseThrow().getCustomerNum()).isNull();
+        assertThat(commandes.findById(id).orElseThrow().getCustomerName()).isEqualTo("Awa");
+        mvc.perform(post("/customer").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                "id", "CUST-tel-" + tel, "numCust", tel, "customerName", "Awa", "codeStructure", a)))).andExpect(status().is2xxSuccessful());
+        assertThat(clients.findAllByNumCustAndCodeStructure(tel, a)).isEmpty();
     }
 
     @Test

@@ -90,8 +90,12 @@ public class CommandService {
         // 4. CONFIGURATION DES MONTANTS (Crédit vs Cash)
         configurerMontants(command, commandDto);
 
+        // Points clients pas encore proposés : on ne garde pas le numéro du client (le nom suffit pour
+        // savoir qui doit une vente non réglée). Protège aussi contre les anciennes versions des applications.
+        command.setCustomerNum(null);
+
         // 5. FIDÉLITÉ : client de la boutique (créé au besoin), points sur le montant payé, ristourne du vendeur
-        fidelite.client(commandDto.getCustomerNum(), commandDto.getCustomerName(), commandDto.getCodeStructure())
+        fidelite.client(command.getCustomerNum(), command.getCustomerName(), commandDto.getCodeStructure())
                 .ifPresent(client -> crediterPoints(command, client, command.getTotalAmount()));
         double taux = fidelite.tauxRistourne(commandDto.getCodeStructure());
         double montantVente = valeur(command.getTotalAmount()) + valeur(command.getTotalCredit());
