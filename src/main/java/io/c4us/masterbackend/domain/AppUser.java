@@ -65,6 +65,13 @@ private LocalDateTime lastSyncDate;
     /** Nom du fichier de la photo de profil choisie par l'utilisateur (servie par /user/image/{nom}). */
     private String userPhoto;
 
+    /** Secret du code QR de validation (utilisateurs qui peuvent encaisser). Jamais renvoyé dans les listes. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String codeValidation;
+    /** Empreinte bcrypt du secret, donnée aux téléphones de la boutique pour vérifier le QR hors connexion. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String codeValidationHash;
+
     // Relation Many-to-Many via la table d'association
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @ToString.Exclude 

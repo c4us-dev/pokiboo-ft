@@ -156,13 +156,15 @@ public class ProfilService {
             creerDepart(PROPRIETAIRE, DESCRIPTION_PROPRIETAIRE, true, 0, EnumSet.allOf(Fonctionnalite.class));
             creerDepart(GERANT, DESCRIPTION_GERANT, false, 1, EnumSet.complementOf(EnumSet.of(BUSINESS)));
             creerDepart(GESTIONNAIRE, "Ventes, catalogue, stock, dépenses et tableau de bord.", false, 2,
-                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
+                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
             creerDepart(VENTE, "Caisse, ventes et consultation du stock.", false, 3,
-                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, CREDIT_REGLER, STOCK_VOIR));
+                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR));
             reprise = true;
         } else {
             reprise = renommerProprietaire();
         }
+        // « Encaisser un crédit » fusionné dans « Encaisser » : code retiré des profils
+        profils.findAll().forEach(p -> { if (p.getFonctionnalites().remove(ANCIEN_CREDIT_REGLER)) profils.save(p); });
         // Profil propriétaire toujours présent et complet
         profils.findAll().stream().filter(Profil::isSysteme).forEach(p -> {
             Set<String> tous = codes(Arrays.stream(Fonctionnalite.values()).map(Enum::name).toList());
@@ -277,9 +279,13 @@ public class ProfilService {
         return Arrays.stream(Fonctionnalite.values()).map(Enum::name).filter(p.getFonctionnalites()::contains).toList();
     }
 
+    /** Ancien code « Encaisser un crédit », fusionné dans CAISSE ; ignoré s'il est encore envoyé. */
+    private static final String ANCIEN_CREDIT_REGLER = "CREDIT_REGLER";
+
     private static Set<String> codes(Collection<String> demandes) {
         Set<String> connus = new LinkedHashSet<>();
         if (demandes == null) return connus;
+        demandes = demandes.stream().filter(c -> !ANCIEN_CREDIT_REGLER.equals(c)).toList();
         for (Fonctionnalite f : Fonctionnalite.values()) if (demandes.contains(f.name())) connus.add(f.name());
         Set<String> inconnus = new HashSet<>(demandes);
         inconnus.removeAll(connus);

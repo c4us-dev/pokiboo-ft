@@ -3,13 +3,12 @@ package io.c4us.masterbackend.constant;
 /**
  * Fonctionnalités de l'app Pokiboo (web et mobile) qu'un profil peut ouvrir.
  * Le code (nom de la constante) est enregistré en base et lu par les applications :
- * ne pas renommer une constante existante.
+ * ne pas renommer une constante existante. (CREDIT_REGLER, « Encaisser un crédit », a été fusionné dans CAISSE.)
  */
 public enum Fonctionnalite {
-    CAISSE("Ventes", "Vendre à la caisse", "Encaisser des ventes payées comptant."),
-    VENTE_CREDIT("Ventes", "Vendre à crédit", "Enregistrer une vente qui sera payée plus tard."),
+    CAISSE("Ventes", "Encaisser", "Bouton Payer : enregistrer une vente réglée, régler les commandes et valider celles des vendeurs avec son code QR."),
+    VENTE_CREDIT("Ventes", "Vente à crédit", "Bouton Commander : enregistrer une vente non réglée, à faire régler ensuite."),
     VENTES_HISTORIQUE("Ventes", "Consulter les ventes", "Historique des ventes et réimpression des reçus."),
-    CREDIT_REGLER("Ventes", "Encaisser un crédit", "Enregistrer le règlement d'une vente à crédit."),
     VENTE_ANNULER("Ventes", "Annuler une vente", "Annuler une vente déjà enregistrée."),
     STOCK_VOIR("Stock et catalogue", "Consulter le stock", "Voir les quantités et les alertes de stock."),
     STOCK("Stock et catalogue", "Ajuster le stock", "Enregistrer des entrées et corriger les quantités."),

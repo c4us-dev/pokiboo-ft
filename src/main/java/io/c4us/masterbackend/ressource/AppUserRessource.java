@@ -31,6 +31,25 @@ public class AppUserRessource {
     private final io.c4us.masterbackend.config.EmailService emailService;
     private final AppUserRepo appUserRepo;
     private final io.c4us.masterbackend.service.ProfilService profilService;
+    private final io.c4us.masterbackend.service.CodeValidationService codesValidation;
+
+    /** Code QR de validation de l'utilisateur (droit Encaisser), créé au premier appel. */
+    @GetMapping("/{id}/code-validation")
+    public ResponseEntity<java.util.Map<String, String>> codeValidation(@PathVariable String id) {
+        return ResponseEntity.ok(java.util.Map.of("code", codesValidation.code(id)));
+    }
+
+    /** Nouveau code QR : l'ancien ne valide plus rien. */
+    @PostMapping("/{id}/code-validation")
+    public ResponseEntity<java.util.Map<String, String>> regenererCodeValidation(@PathVariable String id) {
+        return ResponseEntity.ok(java.util.Map.of("code", codesValidation.regenerer(id)));
+    }
+
+    /** Caissiers de la boutique et empreintes de leur code, pour vérifier un QR hors connexion. */
+    @GetMapping("/structure/{structureId}/validateurs")
+    public ResponseEntity<List<io.c4us.masterbackend.service.CodeValidationService.Validateur>> validateurs(@PathVariable String structureId) {
+        return ResponseEntity.ok(codesValidation.validateurs(structureId));
+    }
 
 
     @PostMapping

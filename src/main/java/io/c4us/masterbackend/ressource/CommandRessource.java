@@ -116,7 +116,9 @@ public class CommandRessource {
         Command updatedCommand = commandService.settleCredit(
                 id,
                 dto.getAmountPaid(),
-                dto.getPaymentMethod());
+                dto.getPaymentMethod(),
+                dto.getUserId(),
+                dto.getCodeValidation());
         System.out.println(">>> REQUETE SETTLE RECUE : ID=" + id + ", Montant=" + dto.getAmountPaid());
         return ResponseEntity.ok(updatedCommand);
     }

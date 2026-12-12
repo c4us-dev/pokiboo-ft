@@ -127,7 +127,7 @@ class ProfilIntegrationTest {
         mvc.perform(auth(delete(ADMIN + "/" + id), t, null)).andExpect(status().isConflict());
         // ses droits restent complets même si on tente d'en retirer
         mvc.perform(auth(put(ADMIN + "/" + id), t, Map.of("nom", "Administrateur", "fonctionnalites", List.of("CAISSE"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.fonctionnalites.length()").value(13));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fonctionnalites.length()").value(io.c4us.masterbackend.constant.Fonctionnalite.values().length));
     }
 
     @Test
