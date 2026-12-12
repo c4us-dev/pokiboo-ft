@@ -94,4 +94,12 @@ public interface CommandRepo extends JpaRepository<Command, String> { // 👈 Ch
         @Param("codeStructure") String codeStructure, 
         @Param("yearMonth") String yearMonth
     );
+
+        /** Ventes d'une boutique sur une période, annulées comprises (tableau de bord). */
+        @Query("SELECT c FROM Command c WHERE c.codeStructure = :code AND c.deleted = false AND c.orderDate >= :du AND c.orderDate < :au")
+        List<Command> ventesDeLaPeriode(@Param("code") String code, @Param("du") LocalDateTime du, @Param("au") LocalDateTime au);
+
+        /** Commandes non réglées d'une boutique, de la plus ancienne à la plus récente. */
+        @Query("SELECT c FROM Command c WHERE c.codeStructure = :code AND c.deleted = false AND c.status = 'PENDING' ORDER BY c.orderDate ASC")
+        List<Command> nonReglees(@Param("code") String code);
 }

@@ -23,6 +23,10 @@ public class DepenseService {
     }
 
     public void deleteDepense(Long id) {
+        depenseRepository.findById(id).ifPresent(d -> {
+            if (d.getPaiementSalaireId() != null)
+                throw new IllegalArgumentException("Cette dépense vient de la paie : annulez le paiement depuis l'écran Paie.");
+        });
         depenseRepository.deleteById(id);
     }
 

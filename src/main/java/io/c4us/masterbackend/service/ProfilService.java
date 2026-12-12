@@ -165,6 +165,10 @@ public class ProfilService {
         }
         // « Encaisser un crédit » fusionné dans « Encaisser » : code retiré des profils
         profils.findAll().forEach(p -> { if (p.getFonctionnalites().remove(ANCIEN_CREDIT_REGLER)) profils.save(p); });
+        // Nouvelle fonctionnalité « Payer les salaires » : donnée une fois au Gérant (ensuite, le super-admin décide)
+        if (profils.findAll().stream().noneMatch(p -> p.getFonctionnalites().contains(Fonctionnalite.PAIE.name()))) {
+            profils.findByNomIgnoreCase(GERANT).ifPresent(g -> { g.getFonctionnalites().add(Fonctionnalite.PAIE.name()); profils.save(g); });
+        }
         // Profil propriétaire toujours présent et complet
         profils.findAll().stream().filter(Profil::isSysteme).forEach(p -> {
             Set<String> tous = codes(Arrays.stream(Fonctionnalite.values()).map(Enum::name).toList());

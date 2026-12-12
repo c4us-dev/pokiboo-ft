@@ -28,6 +28,10 @@ public class Depense {
     private Date dateDepense;
     private String intitule;
     private String createdBy;
+    /** « SALAIRES » pour une dépense créée par la paie ; sinon vide. */
+    private String categorie;
+    /** Paiement de salaire à l'origine de la dépense (elle s'annule depuis la Paie). */
+    private String paiementSalaireId;
    @Version
     private Long version; //
 }
