@@ -36,6 +36,14 @@ public class Command implements Serializable, Persistable<String> {
     private Double ristourne = 0.0;
     private Double tauxRistourne = 0.0;
 
+    /** Qui a encaissé le règlement de la commande (caissier), et comment. */
+    private String reglePar;
+    private String regleParNom;
+    /** Règlement validé en scannant le code QR du caissier sur le téléphone du vendeur. */
+    private Boolean valideParQr;
+    /** Code QR refusé à la synchronisation (code changé, droit retiré…) : à vérifier par l'administrateur. */
+    private Boolean validationSignalee;
+
     @Version
     private Long version = 0L; // Initialisé à 0 pour forcer l'INSERT
 

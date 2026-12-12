@@ -34,6 +34,8 @@ public class CommandService {
     private final ProductRepo productRepo;
     private final StructureRepo structureRepo;
     private final FideliteService fidelite;
+    private final CodeValidationService codesValidation;
+    private final io.c4us.masterbackend.repo.AppUserRepo utilisateurs;
     private final EmailService emailService;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
@@ -193,7 +195,28 @@ public class CommandService {
 
     @Transactional
     public Command settleCredit(String commandId, Double amountPaid, String newPaymentMethod) {
+        return settleCredit(commandId, amountPaid, newPaymentMethod, null, null);
+    }
+
+    /**
+     * Règlement d'une commande. {@code userId} : qui l'enregistre (caissier). {@code codeValidation} : code QR
+     * du caissier scanné par le vendeur ; le règlement est toujours enregistré (l'argent a été reçu), mais
+     * signalé si le code n'est plus valable.
+     */
+    @Transactional
+    public Command settleCredit(String commandId, Double amountPaid, String newPaymentMethod, String userId, String codeValidation) {
         Command command = findCommandById(commandId);
+        if (codeValidation != null && !codeValidation.isBlank()) {
+            var verif = codesValidation.verifier(codeValidation, command.getCodeStructure());
+            command.setValideParQr(true);
+            command.setValidationSignalee(verif.map(v -> !v.valide()).orElse(true));
+            command.setReglePar(verif.map(v -> v.caissier().getId()).orElse(userId));
+            command.setRegleParNom(verif.map(v -> v.caissier().getUserName()).orElse(null));
+        } else if (userId != null && !userId.isBlank()) {
+            command.setReglePar(userId);
+            command.setRegleParNom(utilisateurs.findById(userId).map(u -> u.getUserName()).orElse(null));
+            command.setValideParQr(false);
+        }
 
         double currentCredit = (command.getTotalCredit() != null) ? command.getTotalCredit() : 0.0;
         double currentAmount = (command.getTotalAmount() != null) ? command.getTotalAmount() : 0.0;
