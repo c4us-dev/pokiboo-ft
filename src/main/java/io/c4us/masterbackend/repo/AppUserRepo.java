@@ -15,11 +15,38 @@ public interface AppUserRepo extends JpaRepository<AppUser, String> {
 
     // Optional<AppUser> findById(String id);
 
-    AppUser findByUserEmail(String email);
+    // Des doublons peuvent exister en base (aucune contrainte d'unicité) : on lit une liste et on garde
+    // un seul compte, au lieu de l'erreur « Query did not return a unique result ».
+    java.util.List<AppUser> findAllByUserEmail(String email);
 
-    AppUser findByUserPhone(String phone); 
+    java.util.List<AppUser> findAllByUserPhone(String phone);
 
-    AppUser findByCodeUser(String code);
+    java.util.List<AppUser> findAllByCodeUser(String code);
+
+    default AppUser findByUserEmail(String email) { return premier(findAllByUserEmail(email)); }
+
+    default AppUser findByUserPhone(String phone) { return premier(findAllByUserPhone(phone)); }
+
+    default AppUser findByCodeUser(String code) { return premier(findAllByCodeUser(code)); }
+
+    /** Comptes répondant à un identifiant de connexion (e-mail, puis téléphone, puis code utilisateur). */
+    default java.util.List<AppUser> parIdentifiant(String identifiant) {
+        if (identifiant == null || identifiant.isBlank()) return java.util.List.of();
+        String id = identifiant.trim();
+        java.util.List<AppUser> l = findAllByUserEmail(id);
+        if (l.isEmpty()) l = findAllByUserPhone(id);
+        if (l.isEmpty()) l = findAllByCodeUser(id);
+        return l;
+    }
+
+    /** En cas de doublon : le compte actif, puis le plus récent. */
+    static AppUser premier(java.util.List<AppUser> comptes) {
+        return comptes.stream()
+                .sorted(java.util.Comparator
+                        .comparing((AppUser u) -> !Boolean.TRUE.equals(u.getActive()))
+                        .thenComparing(AppUser::getCreatedDate, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .findFirst().orElse(null);
+    }
 
     long countByCodeUserStartingWith(String prefix);
 
