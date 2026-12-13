@@ -24,14 +24,17 @@ public class CustomerService {
     @Autowired
     private CustomerRepo customerRepo;
 
-    /**
-     * Points clients pas encore proposés : les fiches (numéro de téléphone) envoyées par les téléphones
-     * ne sont pas enregistrées. À repasser à false avec le programme de points (prochaine version).
-     */
-    static final boolean FICHES_CLIENTS_COUPEES = true;
+    @Autowired
+    private io.c4us.masterbackend.repo.StructureRepo structures;
+
+    /** Fiche envoyée par un téléphone : enregistrée seulement si l'admin a activé la collecte des infos client. */
+    private boolean collecteCoupee(Customer c) {
+        return c.getCodeStructure() == null || structures.findById(c.getCodeStructure())
+                .map(s -> !Boolean.TRUE.equals(s.getCollecteClient())).orElse(true);
+    }
 
     private static Customer ignorer(Customer customer) {
-        log.info("Fiche client non enregistrée : programme de points pas encore proposé");
+        log.info("Fiche client non enregistrée : collecte des infos client désactivée");
         return customer;
     }
 
@@ -59,7 +62,7 @@ public class CustomerService {
     }
 
     public Customer updateCustomer(Customer newCustomer) {
-        if (FICHES_CLIENTS_COUPEES) return ignorer(newCustomer);
+        if (collecteCoupee(newCustomer)) return ignorer(newCustomer);
         Optional<Customer> existant = newCustomer.getId() == null ? Optional.empty() : customerRepo.findById(newCustomer.getId());
         if (existant.isEmpty()) return createCustomer(newCustomer);
         Customer c = existant.get();
@@ -73,7 +76,7 @@ public class CustomerService {
      * on met à jour cette fiche plutôt que d'en créer une seconde. Les points ne viennent que des ventes.
      */
     public Customer createCustomer(Customer customer) {
-        if (FICHES_CLIENTS_COUPEES) return ignorer(customer);
+        if (collecteCoupee(customer)) return ignorer(customer);
         Optional<Customer> existant = customer.getId() == null ? Optional.empty() : customerRepo.findById(customer.getId());
         if (existant.isEmpty() && customer.getNumCust() != null && customer.getCodeStructure() != null) {
             existant = customerRepo.findAllByNumCustAndCodeStructure(customer.getNumCust().trim(), customer.getCodeStructure())
