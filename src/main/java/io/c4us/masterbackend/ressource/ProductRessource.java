@@ -112,12 +112,11 @@ public class ProductRessource {
         return ResponseEntity.ok().body(productService.uploadPhoto(id, file));
     }
 
-    @GetMapping(path = "/image/{filename}", produces = { MediaType.IMAGE_PNG_VALUE, MediaType.IMAGE_JPEG_VALUE })
-    public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename) throws IOException {
-        var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
-        if (fichier.isEmpty()) return ResponseEntity.notFound().build();
-        MediaType type = filename.toLowerCase().endsWith(".png") ? MediaType.IMAGE_PNG : MediaType.IMAGE_JPEG;
-        return ResponseEntity.ok().contentType(type).body(Files.readAllBytes(fichier.get()));
+    /** Photo à la largeur {@code w} (160, 480 ou 1080 px ; 1080 par défaut). */
+    @GetMapping("/image/{filename}")
+    public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename,
+            @RequestParam(required = false) Integer w) throws IOException {
+        return io.c4us.masterbackend.constant.Images.servir(filename, w);
     }
 
     @GetMapping("/category/{categoryId}")

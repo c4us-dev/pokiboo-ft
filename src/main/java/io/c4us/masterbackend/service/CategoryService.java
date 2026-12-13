@@ -151,18 +151,9 @@ public class CategoryService {
             .filter(name -> name.contains("."))
             .map(name -> "." + name.substring(filename.lastIndexOf(".") + 1)).orElse(".png");
 
-    private final BiFunction<String, MultipartFile, String> photoFunction = (id, image) -> {
-        String filename = id + fileExtension.apply(image.getOriginalFilename());
-        try {
-            Path fileStorageLocation = Paths.get(PHOTO_DIRECTORY).toAbsolutePath().normalize();
-            if (!Files.exists(fileStorageLocation)) {
-                Files.createDirectories(fileStorageLocation);
-            }
-            Files.copy(image.getInputStream(), fileStorageLocation.resolve(filename), REPLACE_EXISTING);
-            return ServletUriComponentsBuilder.fromCurrentContextPath().path("/category/image/" + filename)
+    /** Photo enregistrée en plusieurs tailles (voir Images) ; renvoie son adresse. */
+    private final BiFunction<String, MultipartFile, String> photoFunction = (id, image) ->
+            ServletUriComponentsBuilder.fromCurrentContextPath()
+                    .path("/category/image/" + io.c4us.masterbackend.constant.Images.enregistrer(id, image))
                     .toUriString();
-        } catch (Exception exception) {
-            throw new RuntimeException("Error storing category photo", exception);
-        }
-    };
 }

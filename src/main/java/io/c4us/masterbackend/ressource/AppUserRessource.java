@@ -338,16 +338,11 @@ public List<UserStructure> getUserStructures(@PathVariable String userId) {
         return ResponseEntity.noContent().build();
     }
 
+    /** Photo de profil à la largeur {@code w} (160, 480 ou 1080 px ; 1080 par défaut). */
     @GetMapping("/image/{filename}")
-    public ResponseEntity<byte[]> photo(@PathVariable String filename) throws java.io.IOException {
-        var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
-        if (fichier.isEmpty() || !filename.startsWith("user-")) return ResponseEntity.notFound().build();
-        String n = filename.toLowerCase();
-        org.springframework.http.MediaType type = n.endsWith(".png") ? org.springframework.http.MediaType.IMAGE_PNG
-                : n.endsWith(".webp") ? org.springframework.http.MediaType.parseMediaType("image/webp")
-                : org.springframework.http.MediaType.IMAGE_JPEG;
-        return ResponseEntity.ok().contentType(type)
-                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(30)))
-                .body(java.nio.file.Files.readAllBytes(fichier.get()));
+    public ResponseEntity<byte[]> photo(@PathVariable String filename,
+            @RequestParam(required = false) Integer w) throws java.io.IOException {
+        if (filename == null || !filename.startsWith("user-")) return ResponseEntity.notFound().build();
+        return io.c4us.masterbackend.constant.Images.servir(filename, w);
     }
 }
