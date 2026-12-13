@@ -185,7 +185,8 @@ public class CommandService {
     /**
      * Annulation. Le droit « Annuler une vente » permet d'annuler toute vente ; sans ce droit, un vendeur
      * peut annuler sa propre commande tant qu'elle n'est pas validée (non réglée, rien encaissé).
-     * {@code userId} absent : anciennes versions des applications, acceptées telles quelles.
+     * {@code userId} absent (anciennes versions des applications) : seule une commande non validée
+     * peut être annulée ; une vente déjà réglée exige de savoir qui annule.
      */
     public Command cancelOrder(String commandId, String userId) {
         Command command = findCommandById(commandId);
@@ -203,6 +204,9 @@ public class CommandService {
             }
             command.setAnnuleePar(u.getId());
             command.setAnnuleeParNom(u.getUserName());
+        } else if (!nonValidee(command)) {
+            throw new IllegalArgumentException(
+                    "Commande déjà validée : mettez l'application à jour pour l'annuler (réservé au gérant).");
         }
 
         for (CommandLine item : command.getItems()) {

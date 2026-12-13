@@ -99,7 +99,8 @@ class PaieIntegrationTest {
         mvc.perform(get("/paie/employe/" + binta.getId()).param("mois", mois)).andExpect(jsonPath("$.verse").value(50_500.0));
 
         // vente annulée après paiement : trop-perçu de 500
-        mvc.perform(put("/command/" + vente + "/cancel")).andExpect(status().isOk());
+        mvc.perform(put("/command/" + vente + "/cancel").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":\"" + gerant.getId() + "\"}")).andExpect(status().isOk());
         l = ligne(paie(mois), binta);
         assertThat(l.get("tropPercu").asDouble()).isEqualTo(500.0);
         assertThat(l.get("reste").asDouble()).isZero();
@@ -118,7 +119,8 @@ class PaieIntegrationTest {
         YearMonth precedent = YearMonth.now().minusMonths(1);
         String vente = vendre(binta, 10_000, precedent.atDay(10));
         payer(binta, precedent.toString(), 50_500, gerant).andExpect(status().isCreated());
-        mvc.perform(put("/command/" + vente + "/cancel")).andExpect(status().isOk());
+        mvc.perform(put("/command/" + vente + "/cancel").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":\"" + gerant.getId() + "\"}")).andExpect(status().isOk());
 
         JsonNode l = ligne(paie(YearMonth.now().toString()), binta);
         assertThat(l.get("retenue").asDouble()).isEqualTo(500.0);

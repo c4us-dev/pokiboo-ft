@@ -90,7 +90,17 @@ class FideliteIntegrationTest {
 
         String vente = vendre(a, "Espèces", 2_000, "U1", "Binta");
         assertThat(points(a)).isEqualTo(300.0);
-        mvc.perform(put("/command/" + vente + "/cancel")).andExpect(status().isOk());
+        // une vente réglée ne s'annule que par le gérant (identité obligatoire)
+        io.c4us.masterbackend.domain.AppUser gerant = new io.c4us.masterbackend.domain.AppUser();
+        gerant.setUserName("Gérant " + tel);
+        gerant.setUserProfile("Gérant");
+        gerant = users.save(gerant);
+        try {
+            mvc.perform(put("/command/" + vente + "/cancel").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"userId\":\"" + gerant.getId() + "\"}")).andExpect(status().isOk());
+        } finally {
+            users.deleteById(gerant.getId());
+        }
         assertThat(points(a)).isEqualTo(100.0);
         JsonNode r = lire(mvc.perform(get("/fidelite/" + a + "/ristournes")));
         assertThat(r.get(0).get("nombreVentes").asLong()).isEqualTo(1);
