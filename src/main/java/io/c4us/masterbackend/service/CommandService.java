@@ -93,9 +93,12 @@ public class CommandService {
         // 4. CONFIGURATION DES MONTANTS (Crédit vs Cash)
         configurerMontants(command, commandDto);
 
-        // Points clients pas encore proposés : on ne garde pas le numéro du client (le nom suffit pour
-        // savoir qui doit une vente non réglée). Protège aussi contre les anciennes versions des applications.
-        command.setCustomerNum(null);
+        // Infos du client gardées seulement si l'admin a activé leur collecte pour ce business
+        // (protège aussi contre les anciennes versions des applications qui les envoient toujours).
+        if (!collecteClient(commandDto.getCodeStructure())) {
+            command.setCustomerNum(null);
+            command.setCustomerName(null);
+        }
 
         // 5. FIDÉLITÉ : client de la boutique (créé au besoin), points sur le montant payé, ristourne du vendeur
         fidelite.client(command.getCustomerNum(), command.getCustomerName(), commandDto.getCodeStructure())
@@ -220,6 +223,11 @@ public class CommandService {
         command.setStatus("CANCELLED");
         command.setLastUpdated(LocalDateTime.now());
         return commandRepo.save(command);
+    }
+
+    public boolean collecteClient(String structureId) {
+        return structureId != null && structureRepo.findById(structureId)
+                .map(s -> Boolean.TRUE.equals(s.getCollecteClient())).orElse(false);
     }
 
     private boolean peutAnnulerToutes(AppUser u) {

@@ -80,6 +80,10 @@ public class Structure implements Serializable {
     @Column(name = "loyalty_access")
     private Boolean loyaltyAccess;
 
+    /** Réglage de l'admin : demander le nom et le numéro du client à chaque vente (désactivé par défaut). */
+    @Column(name = "collecte_client")
+    private Boolean collecteClient = false;
+
     @Column(name = "grace_periode")
     private Integer gracePeriode;
 
