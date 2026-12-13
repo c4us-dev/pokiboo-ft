@@ -128,8 +128,17 @@ class CodeValidationIntegrationTest {
             regler(cmd2, gerant.getId(), null);
             annuler(cmd2, vendeur.getId()).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("Commande déjà payée : seul le gérant peut l'annuler."));
+            // profil « Vente » par défaut : pas d'annulation d'une vente validée
+            AppUser vente = membre(s, "Vendeuse", "Vente");
+            annuler(cmd2, vente.getId()).andExpect(status().isBadRequest());
+            // sans identité (anciennes applications) : vente validée refusée
+            mvc.perform(put("/command/" + cmd2 + "/cancel")).andExpect(status().isBadRequest());
             annuler(cmd2, gerant.getId()).andExpect(status().isOk())
                     .andExpect(jsonPath("$.annuleePar").value(gerant.getId()));
+            // sans identité : une commande non validée reste annulable
+            String cmd3 = commande(s, vendeur);
+            mvc.perform(put("/command/" + cmd3 + "/cancel")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"));
         } finally {
             commandes.findByCodeStructure(s.getIdStructure()).forEach(commandes::delete);
             membres.findAll().stream().filter(m -> m.getUser() != null && crees.contains(m.getUser().getId())).forEach(membres::delete);
