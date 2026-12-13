@@ -52,13 +52,20 @@ public class AppUserRessource {
     }
 
 
+    private static final Object CREATION = new Object();
+
     @PostMapping
     public ResponseEntity<?> createAppUser(
             @RequestBody AppUser user,
             @RequestParam(required = false) String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
         try {
-            AppUser createdUser = appUserService.createAppUser(user, codeStructure, role);
+            AppUser createdUser;
+            // Une création à la fois : deux envois rapprochés (double appui, réseau lent) créaient deux
+            // comptes avec le même numéro. Le verrou couvre la vérification et l'enregistrement.
+            synchronized (CREATION) {
+                createdUser = appUserService.createAppUser(user, codeStructure, role);
+            }
             return ResponseEntity.created(URI.create("/user/" + createdUser.getId()))
                     .body(createdUser);
         } catch (Exception e) {
@@ -120,15 +127,13 @@ public class AppUserRessource {
         String identifier = request.getIdentifier();
         String password = request.getPassword();
 
-        AppUser user = appUserRepo.findByUserEmail(identifier);
-        if (user == null) {
-            user = appUserRepo.findByUserPhone(identifier);
-            if (user == null) {
-                user = appUserRepo.findByCodeUser(identifier);
-            }
-        }
+        // Si deux comptes partagent l'identifiant, on prend celui dont le PIN correspond (actif d'abord)
+        AppUser user = AppUserRepo.premier(appUserRepo.parIdentifiant(identifier).stream()
+                .filter(u -> password != null && u.getUserPassword() != null
+                        && passwordEncoder.matches(password, u.getUserPassword()))
+                .toList());
 
-        if (user == null || !passwordEncoder.matches(password, user.getUserPassword())) {
+        if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Identifiants incorrects");
         }
 

@@ -197,7 +197,12 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         AppUser user = appUserRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
         user.setUserName(userDetails.getUserName());
-        user.setUserPhone(userDetails.getUserPhone());
+        String tel = userDetails.getUserPhone() == null ? null : userDetails.getUserPhone().trim();
+        if (tel != null && !tel.isEmpty() && !tel.equals(user.getUserPhone())
+                && appUserRepo.findAllByUserPhone(tel).stream().anyMatch(u -> !u.getId().equals(id))) {
+            throw new RuntimeException("Le numéro de téléphone '" + tel + "' est déjà utilisé.");
+        }
+        user.setUserPhone(tel);
         if (userDetails.getSalaireBase() != null) user.setSalaireBase(salaire(userDetails.getSalaireBase()));
         // Route sans authentification : un membre ne peut pas recevoir le profil propriétaire
         String profil = userDetails.getUserProfile();
