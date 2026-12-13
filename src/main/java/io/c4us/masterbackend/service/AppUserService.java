@@ -340,13 +340,8 @@ private void checkUserQuotaForStructure(Structure structure) {
         appUserRepo.save(user);
     }
 
+    /** Ancienne photo et ses tailles (voir Images). */
     private static void supprimerFichierPhoto(String nom) {
-        io.c4us.masterbackend.constant.Constant.photo(nom).ifPresent(p -> {
-            try {
-                java.nio.file.Files.deleteIfExists(p);
-            } catch (java.io.IOException ignore) {
-                // ancienne photo laissée sur le disque : sans conséquence
-            }
-        });
+        if (nom != null) io.c4us.masterbackend.constant.Images.supprimer(nom);
     }
 }

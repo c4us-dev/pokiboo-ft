@@ -113,31 +113,12 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
         boolean exists = categoryService.isNameDuplicate(name, codeStructure);
         return ResponseEntity.ok(exists);
     }
-@GetMapping(path = "/image/{filename}")
-public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename) throws IOException {
-    
-    // 1. Protection contre le "null"
-    if (filename == null || filename.equals("null") || filename.isEmpty()) {
-        return ResponseEntity.notFound().build();
+/** Photo à la largeur {@code w} (160, 480 ou 1080 px ; 1080 par défaut). */
+    @GetMapping("/image/{filename}")
+    public ResponseEntity<byte[]> getPhoto(@PathVariable("filename") String filename,
+            @RequestParam(required = false) Integer w) throws IOException {
+        return io.c4us.masterbackend.constant.Images.servir(filename, w);
     }
-
-    var fichier = io.c4us.masterbackend.constant.Constant.photo(filename);
-    if (fichier.isEmpty()) {
-        return ResponseEntity.notFound().build();
-    }
-
-    byte[] image = Files.readAllBytes(fichier.get());
-
-    // 2. Détection intelligente du type MIME
-    // Si le fichier se termine par .png, on utilise image/png, sinon image/jpeg par défaut
-    MediaType mediaType = filename.toLowerCase().endsWith(".png") 
-                          ? MediaType.IMAGE_PNG 
-                          : MediaType.IMAGE_JPEG;
-
-    return ResponseEntity.ok()
-            .contentType(mediaType) // Ici on utilise un objet MediaType valide, pas de wildcard
-            .body(image);
-}
 
 @GetMapping("/count/structure/{codeStructure}")
     public ResponseEntity<Long> countCategoriesByStructure(@PathVariable String codeStructure) {
