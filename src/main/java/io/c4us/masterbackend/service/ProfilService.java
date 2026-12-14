@@ -143,6 +143,18 @@ public class ProfilService {
         profils.delete(p);
     }
 
+    /** Donne les nouvelles fonctionnalités aux profils qui avaient l'ancienne, si aucun profil ne les a encore. */
+    private void separer(Fonctionnalite ancienne, Fonctionnalite... nouvelles) {
+        List<Profil> tous = profils.findAll();
+        for (Fonctionnalite n : nouvelles) {
+            if (tous.stream().anyMatch(p -> p.getFonctionnalites().contains(n.name()))) continue;
+            tous.stream().filter(p -> p.getFonctionnalites().contains(ancienne.name())).forEach(p -> {
+                p.getFonctionnalites().add(n.name());
+                profils.save(p);
+            });
+        }
+    }
+
     // --- Démarrage
 
     /**
@@ -156,7 +168,7 @@ public class ProfilService {
             creerDepart(PROPRIETAIRE, DESCRIPTION_PROPRIETAIRE, true, 0, EnumSet.allOf(Fonctionnalite.class));
             creerDepart(GERANT, DESCRIPTION_GERANT, false, 1, EnumSet.complementOf(EnumSet.of(BUSINESS)));
             creerDepart(GESTIONNAIRE, "Ventes, catalogue, stock, dépenses et tableau de bord.", false, 2,
-                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
+                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD, MINI_TABLEAU_BORD));
             // La vendeuse ne voit que ses propres ventes : pas de VENTES_HISTORIQUE
             creerDepart(VENTE, "Caisse, ses propres ventes et consultation du stock.", false, 3,
                     EnumSet.of(CAISSE, VENTE_CREDIT, STOCK_VOIR));
@@ -170,6 +182,10 @@ public class ProfilService {
         if (profils.findAll().stream().noneMatch(p -> p.getFonctionnalites().contains(Fonctionnalite.PAIE.name()))) {
             profils.findByNomIgnoreCase(GERANT).ifPresent(g -> { g.getFonctionnalites().add(Fonctionnalite.PAIE.name()); profils.save(g); });
         }
+        // Fonctionnalités séparées de « Réglages » et du « Tableau de bord » : chaque profil garde ce qu'il avait
+        // (une seule fois : ensuite, le super-admin les active ou désactive une par une)
+        separer(REGLAGES, MODES_PAIEMENT, INFOS_CLIENTS, FIDELITE, ASSISTANT_IA);
+        separer(TABLEAU_BORD, MINI_TABLEAU_BORD);
         // Profil propriétaire toujours présent et complet
         profils.findAll().stream().filter(Profil::isSysteme).forEach(p -> {
             Set<String> tous = codes(Arrays.stream(Fonctionnalite.values()).map(Enum::name).toList());

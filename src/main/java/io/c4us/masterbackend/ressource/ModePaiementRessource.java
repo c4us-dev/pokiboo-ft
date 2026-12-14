@@ -43,7 +43,7 @@ public class ModePaiementRessource {
 
     @PutMapping("/structure/{id}")
     public List<ModePaiementDto> choisir(@PathVariable String id, @RequestBody ModePaiementDto.Selection selection) {
-        acces.droit(id, REGLAGES);
+        acces.droit(id, MODES_PAIEMENT);
         return service.choisir(id, selection.ids());
     }
 
