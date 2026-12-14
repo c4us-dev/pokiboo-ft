@@ -171,7 +171,9 @@ public class PokibooAdminService {
             structures.renommerPlan(p.getName(), nom);
         }
         appliquer(p, req, nom);
-        return planDto(plans.save(p));
+        SubscriptionPlan enregistre = plans.save(p);
+        structureService.appliquerOffreAuxBusiness(enregistre);
+        return planDto(enregistre);
     }
 
     @Transactional

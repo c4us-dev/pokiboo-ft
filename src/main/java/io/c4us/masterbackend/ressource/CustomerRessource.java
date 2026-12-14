@@ -29,6 +29,7 @@ public class CustomerRessource {
     @PostMapping
     public ResponseEntity<Customer> createCustomer(@RequestBody Customer customer) {
         acces.membre(customer.getCodeStructure());
+        acces.abonnement(customer.getCodeStructure());
         try {
             Customer created = customerService.createCustomer(customer);
             return ResponseEntity.created(URI.create("/customer/" + created.getId()))
@@ -43,6 +44,7 @@ public class CustomerRessource {
     public ResponseEntity<Customer> updateCustomer(@RequestBody Customer customer) {
         acces.client(customer.getId());
         acces.membre(customer.getCodeStructure());
+        acces.abonnement(customer.getCodeStructure());
         try {
             Customer updated = customerService.updateCustomer(customer);
             return ResponseEntity.ok(updated); // 200 OK pour une mise à jour
@@ -62,12 +64,14 @@ public class CustomerRessource {
     @GetMapping("/{id}")
     public ResponseEntity<Customer> getCustomer(@PathVariable(value = "id") String id) {
         acces.client(id);
+        acces.abonnementDeClient(id);
         return ResponseEntity.ok().body(customerService.getCustomer(id));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Customer> delCustomer(@PathVariable(value = "id") String id) {
         acces.client(id);
+        acces.abonnementDeClient(id);
         return ResponseEntity.ok().body(customerService.delCustomer(id));
     }
 
@@ -76,6 +80,7 @@ public class CustomerRessource {
             @RequestParam(value = "structure", required = false) String structure) {
         if (structure != null && !structure.isBlank()) {
             acces.membre(structure);
+            acces.abonnement(structure);
         } else if (io.c4us.masterbackend.securite.Appelant.id().isPresent()) {
             // Sans business précisé (application mobile) : seulement parmi les clients de ses business
             return acces.mesBusiness().stream()
@@ -91,6 +96,7 @@ public class CustomerRessource {
     @GetMapping("/structure/{codeStructure}")
     public ResponseEntity<List<Customer>> getCustomersByStructure(@PathVariable(value = "codeStructure") String codeStructure) {
         acces.membre(codeStructure);
+        acces.abonnement(codeStructure);
         return ResponseEntity.ok().body(customerService.getCustomersByStructure(codeStructure));
     }
 }

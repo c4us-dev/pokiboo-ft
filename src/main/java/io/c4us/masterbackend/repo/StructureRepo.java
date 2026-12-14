@@ -19,6 +19,8 @@ public interface StructureRepo extends JpaRepository<Structure, String> {
 
     Optional<Structure> findFirstByCodeStructure(String codeStructure);
 
+    List<Structure> findByPlanStructure(String planStructure);
+
     Optional<Structure> findByIdStructureAndDeletedFalse(String idStructure);
 
     /** Les apps enregistrent le type ou la ville tantôt par identifiant, tantôt par nom : on compte les deux. */

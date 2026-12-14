@@ -159,6 +159,7 @@ class PaieIntegrationTest {
         s.setNomStructure("Boutique paie " + UUID.randomUUID());
         s.setCodeStructure("P" + UUID.randomUUID().toString().substring(0, 5));
         s.setLoyaltyAccess(true);
+        s.setDashboard(true);
         s = structures.save(s);
         boutique = s.getIdStructure();
         mvc.perform(put("/fidelite/" + boutique).contentType(MediaType.APPLICATION_JSON)

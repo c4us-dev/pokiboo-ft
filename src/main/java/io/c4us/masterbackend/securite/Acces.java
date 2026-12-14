@@ -10,6 +10,7 @@ import io.c4us.masterbackend.service.ProfilService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -74,6 +75,82 @@ public class Acces {
     /** Business dont l'appelant est membre (identifiants) ; vide sans jeton. */
     public Set<String> mesBusiness() {
         return Appelant.id().map(this::businessDe).orElse(Set.of());
+    }
+
+    // ------------------------------------------------------------------ offre et abonnement
+
+    /** Fonctionnalités vendues selon l'offre (copiées de l'offre sur chaque business). */
+    public enum Option {
+        TABLEAU_DE_BORD("le tableau de bord"),
+        EQUIPE("la gestion de l'équipe"),
+        FIDELITE("la fidélité et la ristourne");
+
+        final String libelle;
+        Option(String libelle) { this.libelle = libelle; }
+    }
+
+    public static final String ABONNEMENT_EXPIRE = "ABONNEMENT_EXPIRE";
+    public static final String OFFRE_NON_INCLUSE = "OFFRE_NON_INCLUSE";
+
+    /** Fin de l'accès : fin d'abonnement + période de grâce (en jours) ; vide si l'abonnement n'a pas de fin. */
+    public static Optional<LocalDateTime> finAcces(Structure s) {
+        if (s == null || s.getEndSub() == null) return Optional.empty();
+        int grace = s.getGracePeriode() == null ? 0 : Math.max(0, s.getGracePeriode());
+        return Optional.of(s.getEndSub().plusDays(grace));
+    }
+
+    public static boolean expire(Structure s, LocalDateTime quand) {
+        return finAcces(s).map(quand::isAfter).orElse(false);
+    }
+
+    public static boolean inclut(Structure s, Option o) {
+        return switch (o) {
+            case TABLEAU_DE_BORD -> Boolean.TRUE.equals(s.getDashboard()) || Boolean.TRUE.equals(s.getDashboardWeb())
+                    || Boolean.TRUE.equals(s.getMiniDashboard());
+            case EQUIPE -> Boolean.TRUE.equals(s.getUserManagement());
+            case FIDELITE -> Boolean.TRUE.equals(s.getLoyaltyAccess());
+        };
+    }
+
+    /**
+     * Abonnement en cours (période de grâce comprise). Expiré, il ne reste que les catégories et les produits :
+     * ni vente, ni consultation des ventes, ni gestion. Vérifié avec ou sans jeton (règle commerciale).
+     */
+    public void abonnement(String business) {
+        abonnementAu(business, LocalDateTime.now());
+    }
+
+    /** Idem pour une action datée (vente faite hors connexion avant l'expiration, envoyée après). */
+    public void abonnementAu(String business, LocalDateTime quand) {
+        trouver(business).ifPresent(s -> {
+            if (expire(s, quand)) {
+                throw new ForbiddenException(ABONNEMENT_EXPIRE, "L'abonnement de « " + s.getNomStructure()
+                        + " » a expiré : seuls les catégories et les produits restent accessibles. "
+                        + "Contactez Pokiboo pour le renouveler.");
+            }
+        });
+    }
+
+    /** Fonctionnalité incluse dans l'offre du business (et abonnement en cours). */
+    public void offre(String business, Option o) {
+        abonnement(business);
+        trouver(business).ifPresent(s -> {
+            if (!inclut(s, o)) {
+                throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
+                        + "de ce business n'inclut pas " + o.libelle + ".");
+            }
+        });
+    }
+
+    /** Abonnement du business d'une donnée désignée par son identifiant (vente, client, dépense, paiement). */
+    public void abonnementDeCommande(String id) { if (id != null) commandes.findById(id).ifPresent(c -> abonnement(c.getCodeStructure())); }
+    public void abonnementDeClient(String id) { if (id != null) clients.findById(id).ifPresent(c -> abonnement(c.getCodeStructure())); }
+    public void abonnementDeDepense(Long id) { if (id != null) depenses.findById(id).ifPresent(d -> abonnement(d.getCodeStructure())); }
+    public void abonnementDePaiement(String id) { if (id != null) paiements.findById(id).ifPresent(p -> abonnement(p.getStructureId())); }
+
+    private Optional<Structure> trouver(String business) {
+        if (business == null || business.isBlank()) return Optional.empty();
+        return structures.findById(business).or(() -> structures.findFirstByCodeStructure(business));
     }
 
     // ------------------------------------------------------------------ personnes

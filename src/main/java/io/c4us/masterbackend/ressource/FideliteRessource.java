@@ -47,12 +47,14 @@ public class FideliteRessource {
     @PutMapping("/{structureId}")
     public Programme enregistrer(@PathVariable String structureId, @RequestBody Programme programme) {
         acces.droit(structureId, REGLAGES);
+        acces.offre(structureId, io.c4us.masterbackend.securite.Acces.Option.FIDELITE);
         return service.enregistrer(structureId, programme);
     }
 
     @GetMapping("/{structureId}/clients")
     public List<ClientPoints> clients(@PathVariable String structureId) {
         acces.droit(structureId, REGLAGES);
+        acces.offre(structureId, io.c4us.masterbackend.securite.Acces.Option.FIDELITE);
         return service.clients(structureId);
     }
 
@@ -62,6 +64,7 @@ public class FideliteRessource {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au) {
         acces.droit(structureId, REGLAGES, PAIE, TABLEAU_BORD);
+        acces.offre(structureId, io.c4us.masterbackend.securite.Acces.Option.FIDELITE);
         return service.ristournes(structureId, du, au);
     }
 }

@@ -69,6 +69,22 @@ public class StructureService {
     }
 
     /**
+     * Offre modifiée par le super-admin : ses fonctionnalités et limites s'appliquent aussi aux business déjà
+     * inscrits (dates d'abonnement inchangées). Renvoie le nombre de business mis à jour.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public int appliquerOffreAuxBusiness(SubscriptionPlan plan) {
+        LocalDateTime maintenant = LocalDateTime.now();
+        List<Structure> concernes = structureRepo.findByPlanStructure(plan.getName());
+        for (Structure s : concernes) {
+            copyPlanFeaturesToStructure(s, plan);
+            s.setLastUpdated(maintenant); // les téléphones récupèrent les nouvelles règles à la prochaine synchro
+        }
+        structureRepo.saveAll(concernes);
+        return concernes.size();
+    }
+
+    /**
      * 🔹 Création d'une structure ET copie des règles du plan souscrit
      */
     public Structure createStructure(Structure struct, String userId) {
@@ -79,6 +95,19 @@ public class StructureService {
 
         SubscriptionPlan plan = planRepository.findByName(struct.getPlanStructure())
                 .orElseThrow(() -> new RuntimeException("Plan introuvable : " + struct.getPlanStructure()));
+
+        // Nombre de business autorisé par l'offre choisie (les business supprimés ne comptent pas)
+        Integer maxBusiness = plan.getNombreBusiness();
+        if (maxBusiness != null && (struct.getIdStructure() == null || !structureRepo.existsById(struct.getIdStructure()))) {
+            long possedes = userStructureRepo.findByUser_Id(userId).stream()
+                    .filter(us -> !us.isDeleted() && "PROPRIETAIRE".equalsIgnoreCase(us.getRoleInStructure())
+                            && us.getStructure() != null && !us.getStructure().isDeleted())
+                    .count();
+            if (possedes >= maxBusiness) {
+                throw new IllegalStateException("Limite atteinte : l'offre " + plan.getName() + " permet " + maxBusiness
+                        + " business au maximum. Contactez Pokiboo pour passer à une offre supérieure.");
+            }
+        }
 
         LocalDateTime today = LocalDateTime.now();
 

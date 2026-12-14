@@ -59,6 +59,9 @@ public class StructureRessource {
             Structure created = structureService.createStructure(struct, userId.trim());
             return ResponseEntity.created(URI.create("/structure/" + created.getIdStructure()))
                     .body(created);
+        } catch (IllegalStateException e) {
+            // Limite de l'offre (nombre de business)
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of("message", e.getMessage()));
         } catch (Exception e) {
             log.error("❌ Erreur lors de la création de la structure : {}", e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(e.getMessage());

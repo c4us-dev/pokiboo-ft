@@ -114,7 +114,8 @@ class FideliteIntegrationTest {
 
         // abonnement sans fidélité : réglages refusés et plus de points
         String sans = boutique(false);
-        regler(sans, Map.of("pointsActifs", true, "pourcentagePoints", 5)).andExpect(status().isBadRequest());
+        regler(sans, Map.of("pointsActifs", true, "pourcentagePoints", 5)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("OFFRE_NON_INCLUSE"));
         vendre(sans, "Espèces", 10_000, "U1", "Binta");
         assertThat(points(sans)).isZero();
         regler(a, Map.of("pointsActifs", true, "pourcentagePoints", 150)).andExpect(status().isBadRequest());
