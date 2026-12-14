@@ -8,7 +8,7 @@ package io.c4us.masterbackend.constant;
 public enum Fonctionnalite {
     CAISSE("Ventes", "Encaisser", "Bouton Payer : enregistrer une vente réglée, régler les commandes et valider celles des vendeurs avec son code QR."),
     VENTE_CREDIT("Ventes", "Vente à crédit", "Bouton Commander : enregistrer une vente non réglée, à faire régler ensuite."),
-    VENTES_HISTORIQUE("Ventes", "Consulter les ventes", "Historique des ventes et réimpression des reçus."),
+    VENTES_HISTORIQUE("Ventes", "Voir les ventes de toute l'équipe", "Sans ce droit, chacun ne voit que ses propres ventes et commandes (web et téléphone)."),
     VENTE_ANNULER("Ventes", "Annuler une vente", "Annuler une vente déjà enregistrée."),
     STOCK_VOIR("Stock et catalogue", "Consulter le stock", "Voir les quantités et les alertes de stock."),
     STOCK("Stock et catalogue", "Ajuster le stock", "Enregistrer des entrées et corriger les quantités."),
