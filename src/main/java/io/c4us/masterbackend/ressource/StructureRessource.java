@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import static io.c4us.masterbackend.constant.Constant.PHOTO_DIRECTORY;
 
 import java.io.IOException;
@@ -32,6 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 public class StructureRessource {
 
     private final StructureService structureService;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     /**
      * 🔹 Création d'une structure (Sécurisée contre les paramètres manquants)
@@ -49,6 +52,9 @@ public class StructureRessource {
                     .body("Erreur : Le paramètre 'userId' est obligatoire pour lier cette structure à un utilisateur.");
         }
 
+        // Un business se crée pour soi-même, avec le droit Gérer les business
+        io.c4us.masterbackend.securite.Appelant.acteur(userId.trim());
+        if (!acces.peut(BUSINESS)) throw new io.c4us.masterbackend.exception.ForbiddenException("Votre profil ne permet pas de créer un business.");
         try {
             Structure created = structureService.createStructure(struct, userId.trim());
             return ResponseEntity.created(URI.create("/structure/" + created.getIdStructure()))
@@ -63,6 +69,7 @@ public class StructureRessource {
     public ResponseEntity<List<Structure>> syncStructures(
             @PathVariable String userId,
             @RequestParam(value = "lastSync", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime lastSync) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(userId);
         return ResponseEntity.ok(structureService.getUpdatesForSync(userId, lastSync));
     }
 
@@ -75,26 +82,31 @@ public class StructureRessource {
 
     @PutMapping("/photo")
     public ResponseEntity<String> uploadPhoto(@RequestParam("id") String id, @RequestParam("file") MultipartFile file) {
+        acces.droit(id, REGLAGES, BUSINESS);
         return ResponseEntity.ok().body(structureService.uploadPhoto(id, file));
     }
 
     @GetMapping("/user/{userId}")
     public ResponseEntity<List<Structure>> getByUser(@PathVariable String userId) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(userId);
         return ResponseEntity.ok(structureService.getStructuresByUser(userId));
     }
 
     @GetMapping("/structure/{codeStructure}")
     public ResponseEntity<List<Structure>> getByCodeStructure(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         return ResponseEntity.ok(structureService.getStructuresByCodeStructure(codeStructure));
     }
 
     @GetMapping
     public ResponseEntity<List<Structure>> getAllStructure() {
+        acces.interdit();
         return ResponseEntity.ok(structureService.getAllStructure());
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Structure> delStructure(@PathVariable(value = "id") String id) {
+        acces.droit(id, BUSINESS);
         return ResponseEntity.ok().body(structureService.delStructure(id));
     }
 
@@ -104,6 +116,7 @@ public class StructureRessource {
     public ResponseEntity<Structure> updateStructurePlan(
             @RequestParam String id,
             @RequestParam String plan) {
+        acces.droit(id, BUSINESS);
         try {
             return ResponseEntity.ok(structureService.updateStructurePlan(id, plan));
         } catch (Exception e) {
@@ -121,6 +134,7 @@ public class StructureRessource {
     public ResponseEntity<Structure> updateStatus(
             @PathVariable String id,
             @RequestBody StructureStatusUpdateDTO dto) {
+        acces.droit(id, BUSINESS);
         Structure updated = structureService.updateActiveStatus(id, dto.isActive());
         return ResponseEntity.ok(updated);
     }
@@ -134,6 +148,7 @@ public class StructureRessource {
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(required = false) java.util.Map<String, String> allParams) {
         
+        acces.droit(id, REGLAGES, BUSINESS);
         // Log de contrôle pour vérifier ce qui arrive réellement du client Flutter
         log.info("📥 [DEBUG] ID: {}, Fichier reçu: {}, Taille: {} octets, JSON structure présent: {}", 
             id, 
@@ -168,6 +183,7 @@ public class StructureRessource {
     }
  @GetMapping("/{id}") // {id} est défini uniquement ici
     public ResponseEntity<StructureResponseDTO> getStructureById(@PathVariable("id") String id) {
+        acces.membre(id);
         StructureResponseDTO response = structureService.getStructureById(id);
         return ResponseEntity.ok(response);
     }

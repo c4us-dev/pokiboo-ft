@@ -23,6 +23,8 @@ public class VilleStructureRessource {
 
     @PostMapping
     public ResponseEntity<VilleStructure> createVilleStructure(@RequestBody VilleStructure villeStructure) {
+        // Liste de référence : gérée par le super-admin, pas depuis l'application
+        if (io.c4us.masterbackend.securite.Appelant.id().isPresent()) throw new io.c4us.masterbackend.exception.ForbiddenException("Action non autorisée.");
         try {
             // Maintenant, villeStructure.getNomVille() ne sera plus null !
             VilleStructure createdType = villeStructureService.createVilleStructure(villeStructure);

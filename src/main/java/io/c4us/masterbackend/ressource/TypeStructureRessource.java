@@ -23,6 +23,8 @@ public class TypeStructureRessource {
 
     @PostMapping
     public ResponseEntity<TypeStructure> createTypeStructure(@RequestBody TypeStructure typeStructure) {
+        // Liste de référence : gérée par le super-admin, pas depuis l'application
+        if (io.c4us.masterbackend.securite.Appelant.id().isPresent()) throw new io.c4us.masterbackend.exception.ForbiddenException("Action non autorisée.");
         try {
             // L'objet arrive ici rempli grâce au bon import @RequestBody de Spring
             TypeStructure createdType = typeStructureService.createTypeStructure(typeStructure);

@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -31,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 public class ProductRessource {
 
     private final ProductService productService;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     /**
      * VÉRIFICATION PAR SCAN QR CODE
@@ -40,6 +43,7 @@ public class ProductRessource {
     public ResponseEntity<ProductScanResponse> checkQrCode(
             @RequestParam String qrCode,
             @RequestParam String codeStructure) {
+        acces.membre(codeStructure);
         return ResponseEntity.ok(productService.checkProductByQrCode(qrCode, codeStructure));
     }
 
@@ -49,6 +53,7 @@ public class ProductRessource {
      */
     @PostMapping("/stock-entry")
     public ResponseEntity<?> addStockByQrCode(@RequestBody StockEntryRequest request) {
+        acces.droit(request.getCodeStructure(), STOCK, CATALOGUE);
         try {
             Product updatedProduct = productService.addStockByQrCode(request);
             return ResponseEntity.ok(updatedProduct);
@@ -65,12 +70,14 @@ public class ProductRessource {
     public ResponseEntity<List<Product>> syncProducts(
             @PathVariable String codeStructure,
             @RequestParam(value = "lastSync", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime lastSync) {
+        acces.membre(codeStructure);
 
         return ResponseEntity.ok(productService.getProductsUpdates(codeStructure, lastSync));
     }
 
     @PostMapping
     public ResponseEntity<?> createProduct(@RequestBody Product product) {
+        acces.droit(product.getCodeStructure(), CATALOGUE);
         try {
             Product created = productService.createProduct(product);
             return ResponseEntity.created(URI.create("/product/" + created.getId())).body(created);
@@ -82,6 +89,8 @@ public class ProductRessource {
 
     @PutMapping("/{id}")
     public ResponseEntity<Product> updateProduct(@PathVariable String id, @RequestBody Product product) {
+        acces.produit(id, CATALOGUE);
+        if (product.getCodeStructure() != null) acces.droit(product.getCodeStructure(), CATALOGUE);
         try {
             return ResponseEntity.ok(productService.updateProduct(id, product));
         } catch (Exception e) {
@@ -93,22 +102,26 @@ public class ProductRessource {
     public ResponseEntity<Page<Product>> getProducts(
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size) {
+        acces.interdit();
         return ResponseEntity.ok().body(productService.getAllProduct(page, size));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Product> getProduct(@PathVariable(value = "id") String id) {
+        acces.produit(id);
         return ResponseEntity.ok().body(productService.getProduct(id));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Product> delProduct(@PathVariable(value = "id") String id) {
+        acces.produit(id, CATALOGUE);
         // Le service effectue un Soft Delete
         return ResponseEntity.ok().body(productService.delProduct(id));
     }
 
     @PutMapping("/photo")
     public ResponseEntity<String> uploadPhoto(@RequestParam("id") String id, @RequestParam("file") MultipartFile file) {
+        acces.produit(id, CATALOGUE);
         return ResponseEntity.ok().body(productService.uploadPhoto(id, file));
     }
 
@@ -121,6 +134,7 @@ public class ProductRessource {
 
     @GetMapping("/category/{categoryId}")
     public ResponseEntity<List<Product>> getProductsByCategoryId(@PathVariable String categoryId) {
+        acces.categorie(categoryId);
         return ResponseEntity.ok(productService.getAllProductByCat(categoryId));
     }
 
@@ -128,11 +142,14 @@ public class ProductRessource {
     public ResponseEntity<?> updateStock(@RequestBody Map<String, Object> request) {
         try {
             String productId = (String) request.get("productId");
+            acces.produit(productId, STOCK);
             double deductQuantity = Double.parseDouble(request.get("deductQuantity").toString());
 
             productService.updateStock(productId, deductQuantity);
 
             return ResponseEntity.ok(Map.of("message", "Stock mis à jour avec succès"));
+        } catch (io.c4us.masterbackend.exception.ForbiddenException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -140,11 +157,13 @@ public class ProductRessource {
 
     @GetMapping("/status/low-stock/{codeStructure}")
     public ResponseEntity<List<Product>> getAlerts(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         return ResponseEntity.ok(productService.getProductsInAlert(codeStructure));
     }
 
     @GetMapping("/structure/{codeStructure}")
     public ResponseEntity<List<Product>> getProductsByStructure(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         return ResponseEntity.ok(productService.getAllProductByStructure(codeStructure));
     }
 
@@ -152,6 +171,7 @@ public class ProductRessource {
     public ResponseEntity<Product> updateStatus(
             @PathVariable String id,
             @RequestBody CategoryStatusUpdateDTO dto) {
+        acces.produit(id, CATALOGUE);
         Product updated = productService.updateActiveStatus(id, dto.isActive());
         return ResponseEntity.ok(updated);
     }
@@ -162,12 +182,14 @@ public class ProductRessource {
             @RequestParam String categoryId,
             @RequestParam String codeStructure) {
 
+        acces.membre(codeStructure);
         boolean exists = productService.checkIfExists(name, categoryId, codeStructure);
         return ResponseEntity.ok(exists);
     }
 
     @GetMapping("/count/structure/{codeStructure}")
     public ResponseEntity<Long> countProductsByStructure(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         long count = productService.countProductsByStructure(codeStructure);
         return ResponseEntity.ok(count);
     }

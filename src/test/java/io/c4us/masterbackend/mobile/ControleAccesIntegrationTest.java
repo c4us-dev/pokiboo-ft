@@ -1,0 +1,251 @@
+package io.c4us.masterbackend.mobile;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.c4us.masterbackend.domain.*;
+import io.c4us.masterbackend.repo.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Contrôle d'accès côté serveur : membre du business concerné, et droit du profil pour les actions
+ * réservées. Deux boutiques A et B ; A a un propriétaire et une vendeuse, B un propriétaire.
+ */
+@SpringBootTest(properties = {
+        "app.superadmin.email=root@pokiboo.test",
+        "app.superadmin.password=motdepasse-super-admin",
+        "app.jwt.secret=secret-de-test-suffisamment-long-0123456789",
+        "spring.jpa.show-sql=false"})
+@AutoConfigureMockMvc
+class ControleAccesIntegrationTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired PasswordEncoder encoder;
+    @Autowired AppUserRepo users;
+    @Autowired StructureRepo structures;
+    @Autowired UserStructureRepo membres;
+    @Autowired CommandRepo commandes;
+    @Autowired CustomerRepo clients;
+    @Autowired ProductRepo produits;
+    @Autowired DepenseRepo depenses;
+    @Autowired ProfilRepo profils;
+    @MockitoBean JavaMailSender mailSender;
+
+    private final List<String> comptes = new ArrayList<>();
+    private Structure a, b;
+    private AppUser proprioA, vendeuseA, proprioB;
+    private String jProprioA, jVendeuseA, jProprioB;
+    private Profil vendeur;
+
+    @BeforeEach
+    void preparer() throws Exception {
+        a = boutique("A");
+        b = boutique("B");
+        // Profil de vendeuse propre au test : vendre, sans voir les ventes de l'équipe
+        vendeur = new Profil();
+        vendeur.setNom("Vendeuse test " + UUID.randomUUID().toString().substring(0, 6));
+        vendeur.setOrdre(50);
+        vendeur.setFonctionnalites(new java.util.LinkedHashSet<>(List.of("CAISSE", "VENTE_CREDIT", "STOCK_VOIR")));
+        vendeur = profils.save(vendeur);
+        proprioA = membre(a, "Proprio A", "Administrateur");
+        vendeuseA = membre(a, "Vendeuse A", vendeur.getNom());
+        proprioB = membre(b, "Proprio B", "Administrateur");
+        jProprioA = jeton(proprioA);
+        jVendeuseA = jeton(vendeuseA);
+        jProprioB = jeton(proprioB);
+    }
+
+    @AfterEach
+    void nettoyer() {
+        for (Structure s : List.of(a, b)) {
+            String id = s.getIdStructure();
+            commandes.findByCodeStructure(id).forEach(commandes::delete);
+            depenses.findByCodeStructure(id).forEach(depenses::delete);
+            clients.findAll().stream().filter(c -> id.equals(c.getCodeStructure())).forEach(clients::delete);
+            produits.findAll().stream().filter(p -> id.equals(p.getCodeStructure())).forEach(produits::delete);
+            membres.findByStructure_IdStructureAndDeletedFalse(id).forEach(membres::delete);
+            structures.delete(s);
+        }
+        users.deleteAllById(comptes);
+        profils.delete(vendeur);
+    }
+
+    @Test
+    void lesDonneesDUnAutreBusinessSontRefusees() throws Exception {
+        mvc.perform(avec(get("/product/structure/" + a.getIdStructure()), jProprioB))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Vous n'avez pas accès à ce business."));
+        mvc.perform(avec(get("/command/sync/" + a.getIdStructure()), jProprioB)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/structure/" + a.getIdStructure()), jProprioB)).andExpect(status().isForbidden());
+        // Désigné par son code plutôt que son identifiant : même règle
+        mvc.perform(avec(get("/structure/structure/" + a.getCodeStructure()), jProprioB)).andExpect(status().isForbidden());
+
+        mvc.perform(avec(get("/product/structure/" + a.getIdStructure()), jProprioA)).andExpect(status().isOk());
+        mvc.perform(avec(get("/product/structure/" + a.getIdStructure()), jVendeuseA)).andExpect(status().isOk());
+        mvc.perform(avec(get("/structure/structure/" + a.getCodeStructure()), jProprioA)).andExpect(status().isOk());
+    }
+
+    @Test
+    void uneDonneeDesigneeParSonIdentifiantSuitSonBusiness() throws Exception {
+        Product p = new Product();
+        p.setProductName("Savon " + UUID.randomUUID().toString().substring(0, 4));
+        p.setCodeStructure(a.getIdStructure());
+        p = produits.save(p);
+
+        mvc.perform(avec(delete("/product/" + p.getId()), jProprioB)).andExpect(status().isForbidden());
+        mvc.perform(avec(post("/product/update-stock"), jProprioB).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":\"" + p.getId() + "\",\"deductQuantity\":-5}")).andExpect(status().isForbidden());
+        // Membre de A mais sans le droit Gérer le catalogue
+        mvc.perform(avec(delete("/product/" + p.getId()), jVendeuseA)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Votre profil n'a pas le droit « Gérer le catalogue »."));
+        mvc.perform(avec(get("/product/" + p.getId()), jVendeuseA)).andExpect(status().isOk());
+        assertThat(produits.findById(p.getId()).orElseThrow().isDeleted()).isFalse();
+    }
+
+    @Test
+    void lesActionsReserveesDemandentLeDroitDuProfil() throws Exception {
+        String depense = "{\"codeStructure\":\"" + a.getIdStructure() + "\",\"amount\":\"1000\",\"intitule\":\"Eau\"}";
+        mvc.perform(avec(post("/depense"), jVendeuseA).contentType(MediaType.APPLICATION_JSON).content(depense))
+                .andExpect(status().isForbidden());
+        mvc.perform(avec(get("/tableau-de-bord/" + a.getIdStructure()), jVendeuseA)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/user/users/" + a.getIdStructure()), jVendeuseA)).andExpect(status().isForbidden());
+
+        mvc.perform(avec(post("/depense"), jProprioA).contentType(MediaType.APPLICATION_JSON).content(depense))
+                .andExpect(status().isOk());
+        mvc.perform(avec(get("/user/users/" + a.getIdStructure()), jProprioA)).andExpect(status().isOk());
+    }
+
+    @Test
+    void sansLeDroitHistoriqueOnNeVoitQueSesVentes() throws Exception {
+        vente(vendeuseA);
+        vente(proprioA);
+
+        JsonNode siennes = lire(avec(get("/command/structure/" + a.getIdStructure()), jVendeuseA));
+        assertThat(siennes.size()).isEqualTo(1);
+        assertThat(siennes.get(0).get("userId").asText()).isEqualTo(vendeuseA.getId());
+        assertThat(lire(avec(get("/command/sync/" + a.getIdStructure()), jVendeuseA)).size()).isEqualTo(1);
+
+        assertThat(lire(avec(get("/command/structure/" + a.getIdStructure()), jProprioA)).size()).isEqualTo(2);
+    }
+
+    @Test
+    void equipeOnNeTouchePasAuxComptesDesAutres() throws Exception {
+        // La vendeuse ne gère pas l'équipe, ni le compte du propriétaire
+        mvc.perform(avec(patch("/user/disable/" + proprioA.getId()), jVendeuseA)).andExpect(status().isForbidden());
+        // Un propriétaire d'un autre business ne gère pas les membres de A
+        mvc.perform(avec(patch("/user/disable/" + vendeuseA.getId()), jProprioB)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/user/" + vendeuseA.getId()), jProprioB)).andExpect(status().isForbidden());
+
+        // Sur son propre compte, la vendeuse change son nom mais pas son profil
+        mvc.perform(avec(put("/user/update/" + vendeuseA.getId()), jVendeuseA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userName\":\"Awa\",\"userPhone\":\"" + vendeuseA.getUserPhone() + "\",\"userProfile\":\"Gérant\"}"))
+                .andExpect(status().isOk());
+        AppUser apres = users.findById(vendeuseA.getId()).orElseThrow();
+        assertThat(apres.getUserName()).isEqualTo("Awa");
+        assertThat(apres.getUserProfile()).isEqualTo(vendeur.getNom());
+
+        mvc.perform(avec(patch("/user/disable/" + vendeuseA.getId()), jProprioA)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void unClientChercheParNumeroResteDansSesBusiness() throws Exception {
+        Customer c = new Customer();
+        c.setId("CUS-" + UUID.randomUUID());
+        c.setNumCust("7" + String.valueOf(System.nanoTime()).substring(6));
+        c.setCodeStructure(a.getIdStructure());
+        clients.save(c);
+
+        mvc.perform(avec(get("/customer/number/" + c.getNumCust()), jProprioB)).andExpect(status().isNotFound());
+        mvc.perform(avec(get("/customer/" + c.getId()), jProprioB)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/customer/number/" + c.getNumCust()), jVendeuseA)).andExpect(status().isOk());
+    }
+
+    @Test
+    void lesListesDeToutesLesDonneesSontFermees() throws Exception {
+        mvc.perform(avec(get("/structure"), jProprioA)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/command"), jProprioA)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/customer"), jProprioA)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/product"), jProprioA)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void sansJetonLesAnciennesApplicationsFonctionnentEncore() throws Exception {
+        // Mode transition : pas de jeton, pas de contrôle (le mode strict les refusera au filtre)
+        mvc.perform(get("/product/structure/" + a.getIdStructure())).andExpect(status().isOk());
+    }
+
+    // ---
+
+    private Structure boutique(String nom) {
+        Structure s = new Structure();
+        s.setNomStructure("Accès " + nom + " " + UUID.randomUUID());
+        s.setCodeStructure("X" + UUID.randomUUID().toString().substring(0, 6));
+        return structures.save(s);
+    }
+
+    private AppUser membre(Structure s, String nom, String profil) {
+        AppUser u = new AppUser();
+        u.setUserName(nom);
+        u.setUserPhone("4" + String.valueOf(System.nanoTime()).substring(6));
+        u.setUserPassword(encoder.encode("2468"));
+        u.setFirstLogin(false);
+        u.setActive(true);
+        u.setUserProfile(profil);
+        u = users.save(u);
+        comptes.add(u.getId());
+        UserStructure us = new UserStructure();
+        us.setUser(u);
+        us.setStructure(s);
+        us.setRoleInStructure("USER");
+        membres.save(us);
+        return u;
+    }
+
+    private String jeton(AppUser u) throws Exception {
+        String corps = mvc.perform(post("/user/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"identifier\":\"" + u.getUserPhone() + "\",\"password\":\"2468\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json.readTree(corps).get("token").asText();
+    }
+
+    private void vente(AppUser vendeur) {
+        Command c = new Command();
+        c.setId("CMD-" + UUID.randomUUID());
+        c.setCodeStructure(a.getIdStructure());
+        c.setUserId(vendeur.getId());
+        c.setUserName(vendeur.getUserName());
+        c.setTotalAmount(1000.0);
+        c.setStatus("PAID");
+        c.setOrderDate(LocalDateTime.now());
+        c.setLastUpdated(LocalDateTime.now());
+        commandes.save(c);
+    }
+
+    private JsonNode lire(MockHttpServletRequestBuilder requete) throws Exception {
+        return json.readTree(mvc.perform(requete).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private static MockHttpServletRequestBuilder avec(MockHttpServletRequestBuilder r, String jeton) {
+        return r.header("Authorization", "Bearer " + jeton);
+    }
+}

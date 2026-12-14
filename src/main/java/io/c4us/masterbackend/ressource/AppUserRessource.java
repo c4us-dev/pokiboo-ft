@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import io.c4us.masterbackend.DTOs.AppUserDTO;
+import io.c4us.masterbackend.constant.Fonctionnalite;
 import io.c4us.masterbackend.DTOs.LoginRequest;
 import io.c4us.masterbackend.domain.AppUser;
 import io.c4us.masterbackend.domain.UserStructure;
@@ -33,6 +34,7 @@ public class AppUserRessource {
     private final io.c4us.masterbackend.service.ProfilService profilService;
     private final io.c4us.masterbackend.service.CodeValidationService codesValidation;
     private final io.c4us.masterbackend.securite.Jetons jetons;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     /** Après 5 codes PIN faux de suite, la connexion du compte est bloquée 5 minutes (10 000 codes possibles). */
     static final int ESSAIS_PIN = 5;
@@ -97,6 +99,7 @@ public class AppUserRessource {
     /** Caissiers de la boutique et empreintes de leur code, pour vérifier un QR hors connexion. */
     @GetMapping("/structure/{structureId}/validateurs")
     public ResponseEntity<List<io.c4us.masterbackend.service.CodeValidationService.Validateur>> validateurs(@PathVariable String structureId) {
+        acces.membre(structureId);
         return ResponseEntity.ok(codesValidation.validateurs(structureId));
     }
 
@@ -108,6 +111,8 @@ public class AppUserRessource {
             @RequestBody AppUser user,
             @RequestParam(required = false) String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
+        // Ajout d'un membre à un business : droit Gérer l'équipe (sans business : inscription, publique)
+        if (codeStructure != null && !codeStructure.isBlank()) acces.droit(codeStructure, Fonctionnalite.EQUIPE);
         try {
             AppUser createdUser;
             // Une création à la fois : deux envois rapprochés (double appui, réseau lent) créaient deux
@@ -132,6 +137,7 @@ public class AppUserRessource {
             @PathVariable String userId,
             @RequestParam String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
+        acces.droit(codeStructure, Fonctionnalite.EQUIPE);
         try {
             appUserService.associateUserToStructure(userId, codeStructure, role);
             return ResponseEntity
@@ -233,28 +239,38 @@ public class AppUserRessource {
     // Dans StructureRessource.java
    @GetMapping("/users/{codeStructure}")
 public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String codeStructure) {
+    acces.droit(codeStructure, Fonctionnalite.EQUIPE);
     return ResponseEntity.ok(appUserService.getAllUsersByStructure(codeStructure));
 }
 
     @PutMapping("/update/{id}")
     public ResponseEntity<AppUser> updateAppUser(@PathVariable String id, @RequestBody AppUser user) {
+        acces.gererMembre(id);
+        if (io.c4us.masterbackend.securite.Appelant.id().filter(id::equals).isPresent()) {
+            // Sur son propre compte : nom et téléphone seulement, pas son profil ni son salaire
+            user.setUserProfile(null);
+            user.setSalaireBase(null);
+        }
         return ResponseEntity.ok(appUserService.updateUser(id, user));
     }
 
     @PatchMapping("/disable/{id}")
     public ResponseEntity<Void> disableAppUser(@PathVariable String id) {
+        acces.gererMembre(id);
         appUserService.disableUser(id);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/delete/{id}")
     public ResponseEntity<Void> deleteAppUser(@PathVariable String id) {
+        acces.gererMembre(id);
         appUserService.deleteUser(id);
         return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/enable/{id}")
     public ResponseEntity<Void> enableAppUser(@PathVariable String id) {
+        acces.gererMembre(id);
         AppUser user = appUserService.getAppUser(id);
         user.setActive(true); // ✅ Mis à jour (setActive au lieu de setIsActive)
         appUserRepo.save(user);
@@ -381,12 +397,17 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
      */
     @DeleteMapping("/{userId}/structure/{structureId}")
     public ResponseEntity<Void> removeUserFromStructure(@PathVariable String userId, @PathVariable String structureId) {
+        if (io.c4us.masterbackend.securite.Appelant.id().filter(userId::equals).isEmpty()) {
+            acces.droit(structureId, Fonctionnalite.EQUIPE);
+            acces.gererMembre(userId);
+        }
         appUserService.removeUserFromStructure(userId, structureId);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/user-structures/{userId}")
 public List<UserStructure> getUserStructures(@PathVariable String userId) {
+    io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(userId);
     return appUserService.getUserStructuresByUserId(userId);
 }
 @PostMapping("/{userId}/update-sync-date")
@@ -398,6 +419,7 @@ public List<UserStructure> getUserStructures(@PathVariable String userId) {
 
     @GetMapping("/{id}")
     public ResponseEntity<AppUser> getUserById(@PathVariable String id) {
+        acces.collegue(id);
         try {
             AppUser user = appUserService.getAppUser(id);
             return ResponseEntity.ok(user);
