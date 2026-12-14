@@ -92,9 +92,12 @@ public class Acces {
     public static final String ABONNEMENT_EXPIRE = "ABONNEMENT_EXPIRE";
     public static final String OFFRE_NON_INCLUSE = "OFFRE_NON_INCLUSE";
 
-    /** Fin de l'accès : fin d'abonnement + période de grâce (en jours) ; vide si l'abonnement n'a pas de fin. */
+    /**
+     * Fin de l'accès : fin d'abonnement + période de grâce (en jours) ; vide si l'abonnement n'a pas de fin.
+     * Une offre gratuite (coût 0, copié de l'offre) n'expire pas, comme dans l'application mobile.
+     */
     public static Optional<LocalDateTime> finAcces(Structure s) {
-        if (s == null || s.getEndSub() == null) return Optional.empty();
+        if (s == null || s.getEndSub() == null || s.getCout() <= 0) return Optional.empty();
         int grace = s.getGracePeriode() == null ? 0 : Math.max(0, s.getGracePeriode());
         return Optional.of(s.getEndSub().plusDays(grace));
     }

@@ -68,6 +68,11 @@ class OffreAbonnementIntegrationTest {
         vendre(id, null).andExpect(status().is2xxSuccessful());
         String sansGrace = boutique(LocalDateTime.now().minusDays(1), null, true).getIdStructure();
         vendre(sansGrace, null).andExpect(status().isForbidden());
+
+        // offre gratuite : pas d'expiration (comme dans l'application mobile)
+        Structure gratuite = boutique(LocalDateTime.now().minusDays(60), 0, false);
+        gratuite.setCout(0);
+        vendre(structures.save(gratuite).getIdStructure(), null).andExpect(status().is2xxSuccessful());
     }
 
     @Test
@@ -126,6 +131,7 @@ class OffreAbonnementIntegrationTest {
         s.setCodeStructure("O" + UUID.randomUUID().toString().substring(0, 6));
         s.setEndSub(fin);
         s.setGracePeriode(grace);
+        s.setCout(5000);
         s.setDashboard(options);
         s.setUserManagement(options);
         s.setLoyaltyAccess(options);
