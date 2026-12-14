@@ -28,7 +28,7 @@ public class CollecteClientRessource {
 
     @PutMapping("/{id}/collecte-client")
     public Map<String, Boolean> definir(@PathVariable String id, @RequestBody Map<String, Boolean> corps) {
-        acces.droit(id, REGLAGES);
+        acces.droit(id, INFOS_CLIENTS);
         Structure s = trouver(id);
         s.setCollecteClient(Boolean.TRUE.equals(corps.get("actif")));
         s.setLastUpdated(LocalDateTime.now());

@@ -56,6 +56,7 @@ class ControleAccesIntegrationTest {
     private AppUser proprioA, vendeuseA, proprioB;
     private String jProprioA, jVendeuseA, jProprioB;
     private Profil vendeur;
+    private final List<String> profilsCrees = new ArrayList<>();
 
     @BeforeEach
     void preparer() throws Exception {
@@ -84,10 +85,11 @@ class ControleAccesIntegrationTest {
             clients.findAll().stream().filter(c -> id.equals(c.getCodeStructure())).forEach(clients::delete);
             produits.findAll().stream().filter(p -> id.equals(p.getCodeStructure())).forEach(produits::delete);
             membres.findByStructure_IdStructureAndDeletedFalse(id).forEach(membres::delete);
-            structures.delete(s);
+            structures.deleteById(id);
         }
         users.deleteAllById(comptes);
         profils.delete(vendeur);
+        profils.deleteAllById(profilsCrees);
     }
 
     @Test
@@ -133,6 +135,42 @@ class ControleAccesIntegrationTest {
         mvc.perform(avec(post("/depense"), jProprioA).contentType(MediaType.APPLICATION_JSON).content(depense))
                 .andExpect(status().isOk());
         mvc.perform(avec(get("/user/users/" + a.getIdStructure()), jProprioA)).andExpect(status().isOk());
+    }
+
+    @Test
+    void chaqueReglageDeLAdministrationADonDroit() throws Exception {
+        // Informations du business seulement : ni modes de paiement, ni infos clients, ni fidélité
+        AppUser infos = membre(a, "Infos seules", profil("REGLAGES"));
+        String j = jeton(infos);
+        String id = a.getIdStructure();
+        mvc.perform(avec(put("/modepaiement/structure/" + id), j).contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[]}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(avec(put("/structure/" + id + "/collecte-client"), j).contentType(MediaType.APPLICATION_JSON).content("{\"actif\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(avec(put("/fidelite/" + id), j).contentType(MediaType.APPLICATION_JSON).content("{\"pointsActifs\":false}"))
+                .andExpect(status().isForbidden());
+
+        // Chaque droit ouvre son réglage
+        String jm = jeton(membre(a, "Modes", profil("MODES_PAIEMENT")));
+        String mode = json.readTree(mvc.perform(get("/modepaiement")).andReturn().getResponse().getContentAsString()).get(0).get("id").asText();
+        mvc.perform(avec(put("/modepaiement/structure/" + id), jm).contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[\"" + mode + "\"]}"))
+                .andExpect(status().isOk());
+        String jc = jeton(membre(a, "Clients", profil("INFOS_CLIENTS")));
+        mvc.perform(avec(put("/structure/" + id + "/collecte-client"), jc).contentType(MediaType.APPLICATION_JSON).content("{\"actif\":true}"))
+                .andExpect(status().isOk());
+        String jf = jeton(membre(a, "Fidélité", profil("FIDELITE")));
+        mvc.perform(avec(put("/fidelite/" + id), jf).contentType(MediaType.APPLICATION_JSON).content("{\"pointsActifs\":false}"))
+                .andExpect(status().isOk());
+    }
+
+    /** Profil de test avec ces seules fonctionnalités ; renvoie son nom. */
+    private String profil(String... codes) {
+        Profil p = new Profil();
+        p.setNom("Test " + String.join("-", codes) + " " + UUID.randomUUID().toString().substring(0, 6));
+        p.setOrdre(60);
+        p.setFonctionnalites(new java.util.LinkedHashSet<>(List.of(codes)));
+        profilsCrees.add(profils.save(p).getId());
+        return p.getNom();
     }
 
     @Test

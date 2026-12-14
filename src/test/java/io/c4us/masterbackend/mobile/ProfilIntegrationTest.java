@@ -144,6 +144,35 @@ class ProfilIntegrationTest {
     }
 
     @Test
+    void lesFonctionnalitesSepareesSontDonneesAuxProfilsQuiAvaientLAncienne() throws Exception {
+        List<String> nouvelles = List.of("MODES_PAIEMENT", "INFOS_CLIENTS", "FIDELITE", "ASSISTANT_IA", "MINI_TABLEAU_BORD");
+        // état d'avant : aucune des nouvelles fonctionnalités n'existe
+        profils.findAll().forEach(p -> { if (p.getFonctionnalites().removeAll(nouvelles)) profils.saveAndFlush(p); });
+        Profil reglages = new Profil();
+        reglages.setNom("Avec réglages " + System.nanoTime());
+        reglages.setFonctionnalites(new java.util.HashSet<>(List.of("REGLAGES", "TABLEAU_BORD")));
+        reglages = profils.saveAndFlush(reglages);
+        Profil caisse = new Profil();
+        caisse.setNom("Caisse seule " + System.nanoTime());
+        caisse.setFonctionnalites(new java.util.HashSet<>(List.of("CAISSE")));
+        caisse = profils.saveAndFlush(caisse);
+        try {
+            bootstrap.run(null);
+            assertThat(profils.findById(reglages.getId()).orElseThrow().getFonctionnalites()).containsAll(nouvelles);
+            assertThat(profils.findById(caisse.getId()).orElseThrow().getFonctionnalites()).containsExactly("CAISSE");
+
+            // une seule fois : ensuite, une fonctionnalité retirée par le super-admin le reste
+            Profil r = profils.findById(reglages.getId()).orElseThrow();
+            r.getFonctionnalites().remove("FIDELITE");
+            profils.saveAndFlush(r);
+            bootstrap.run(null);
+            assertThat(profils.findById(reglages.getId()).orElseThrow().getFonctionnalites()).doesNotContain("FIDELITE");
+        } finally {
+            profils.deleteAllById(List.of(reglages.getId(), caisse.getId()));
+        }
+    }
+
+    @Test
     void lAncienSuperAdminDevientAdministrateurEtLAncienAdministrateurGerant() throws Exception {
         // état d'avant : profil système « Super admin » et profil d'équipe « Administrateur »
         // la reprise renomme tous les comptes : ceux qui existent déjà sont remis en état à la fin
