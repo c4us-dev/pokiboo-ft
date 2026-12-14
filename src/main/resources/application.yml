@@ -71,6 +71,10 @@ app:
   superadmin:
     email: ${SUPERADMIN_EMAIL:}
     password: ${SUPERADMIN_PASSWORD:}  # 12 caractères minimum
+  # --- Connexion Pokiboo (web et mobile) : jetons signés avec JWT_SECRET ---
+  pokiboo:
+    auth: ${POKIBOO_AUTH:transition}          # transition : anciennes applis sans jeton acceptées ; strict : jeton exigé
+    jeton-jours: ${POKIBOO_JETON_JOURS:60}    # durée d'un jeton (renouvelé à chaque ouverture en ligne)
   # --- Application mobile Pokiboo : versions (voir AppVersionRessource) ---
   mobile:
     android:

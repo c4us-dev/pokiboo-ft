@@ -33,13 +33,16 @@ public class PaieRessource {
     /** Paiement (avance ou solde) ; crée aussi la dépense « Salaires ». */
     @PostMapping("/paie/{structureId}/paiements")
     public ResponseEntity<Paiement> payer(@PathVariable String structureId, @RequestBody PaiementRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(paie.payer(structureId, req));
+        // Qui paie : la personne connectée (jeton), pas un identifiant envoyé dans la requête
+        PaiementRequest r = new PaiementRequest(req.userId(), req.mois(), req.montant(), req.modePaiement(), req.note(),
+                io.c4us.masterbackend.securite.Appelant.acteur(req.payeParId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(paie.payer(structureId, r));
     }
 
     /** Annule un paiement saisi par erreur, et sa dépense. */
     @DeleteMapping("/paie/paiements/{id}")
     public ResponseEntity<Void> annuler(@PathVariable String id, @RequestParam String userId) {
-        paie.annuler(id, userId);
+        paie.annuler(id, io.c4us.masterbackend.securite.Appelant.acteur(userId));
         return ResponseEntity.noContent().build();
     }
 

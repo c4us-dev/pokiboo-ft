@@ -72,6 +72,15 @@ private LocalDateTime lastSyncDate;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String codeValidationHash;
 
+    /** Version des jetons de connexion : augmentée quand le PIN change, les jetons des autres appareils ne valent plus. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Integer versionJetons;
+    /** Codes PIN faux consécutifs, et blocage temporaire de la connexion qui en résulte. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Integer pinEchecs;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private LocalDateTime pinBloqueJusqua;
+
     // Relation Many-to-Many via la table d'association
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @ToString.Exclude 

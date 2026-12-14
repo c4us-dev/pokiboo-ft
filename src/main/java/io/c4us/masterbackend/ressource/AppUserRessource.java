@@ -32,16 +32,65 @@ public class AppUserRessource {
     private final AppUserRepo appUserRepo;
     private final io.c4us.masterbackend.service.ProfilService profilService;
     private final io.c4us.masterbackend.service.CodeValidationService codesValidation;
+    private final io.c4us.masterbackend.securite.Jetons jetons;
+
+    /** Après 5 codes PIN faux de suite, la connexion du compte est bloquée 5 minutes (10 000 codes possibles). */
+    static final int ESSAIS_PIN = 5;
+    static final java.time.Duration BLOCAGE_PIN = java.time.Duration.ofMinutes(5);
+
+    private static boolean bloque(AppUser u) {
+        return u.getPinBloqueJusqua() != null && u.getPinBloqueJusqua().isAfter(java.time.LocalDateTime.now());
+    }
+
+    /** Compte un code faux ; renvoie le nombre d'essais restants avant blocage (0 = vient d'être bloqué). */
+    private int echecPin(AppUser u) {
+        int n = (u.getPinEchecs() == null ? 0 : u.getPinEchecs()) + 1;
+        if (n >= ESSAIS_PIN) {
+            u.setPinEchecs(0);
+            u.setPinBloqueJusqua(java.time.LocalDateTime.now().plus(BLOCAGE_PIN));
+        } else {
+            u.setPinEchecs(n);
+        }
+        appUserRepo.save(u);
+        return n >= ESSAIS_PIN ? 0 : ESSAIS_PIN - n;
+    }
+
+    private void reussitePin(AppUser u) {
+        if ((u.getPinEchecs() != null && u.getPinEchecs() > 0) || u.getPinBloqueJusqua() != null) {
+            u.setPinEchecs(0);
+            u.setPinBloqueJusqua(null);
+            appUserRepo.save(u);
+        }
+    }
+
+    private static ResponseEntity<String> tropDEssais(java.util.Collection<AppUser> comptes) {
+        long minutes = comptes.stream().map(AppUser::getPinBloqueJusqua).filter(java.util.Objects::nonNull)
+                .mapToLong(t -> java.time.Duration.between(java.time.LocalDateTime.now(), t).toMinutes() + 1)
+                .min().orElse(BLOCAGE_PIN.toMinutes());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body("Trop d'essais. Réessayez dans " + minutes + " minute" + (minutes > 1 ? "s" : "") + ".");
+    }
+
+    /** Nouveau PIN : les jetons des autres appareils ne valent plus ; renvoie un jeton neuf pour celui-ci. */
+    private String apresChangementPin(AppUser u) {
+        u.setVersionJetons(io.c4us.masterbackend.securite.Jetons.version(u) + 1);
+        u.setPinEchecs(0);
+        u.setPinBloqueJusqua(null);
+        appUserRepo.save(u);
+        return jetons.emettre(u);
+    }
 
     /** Code QR de validation de l'utilisateur (droit Encaisser), créé au premier appel. */
     @GetMapping("/{id}/code-validation")
     public ResponseEntity<java.util.Map<String, String>> codeValidation(@PathVariable String id) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         return ResponseEntity.ok(java.util.Map.of("code", codesValidation.code(id)));
     }
 
     /** Nouveau code QR : l'ancien ne valide plus rien. */
     @PostMapping("/{id}/code-validation")
     public ResponseEntity<java.util.Map<String, String>> regenererCodeValidation(@PathVariable String id) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         return ResponseEntity.ok(java.util.Map.of("code", codesValidation.regenerer(id)));
     }
 
@@ -127,15 +176,24 @@ public class AppUserRessource {
         String identifier = request.getIdentifier();
         String password = request.getPassword();
 
+        List<AppUser> comptes = appUserRepo.parIdentifiant(identifier);
+        List<AppUser> ouverts = comptes.stream().filter(u -> !bloque(u)).toList();
+        if (!comptes.isEmpty() && ouverts.isEmpty()) return tropDEssais(comptes);
+
         // Si deux comptes partagent l'identifiant, on prend celui dont le PIN correspond (actif d'abord)
-        AppUser user = AppUserRepo.premier(appUserRepo.parIdentifiant(identifier).stream()
+        AppUser user = AppUserRepo.premier(ouverts.stream()
                 .filter(u -> password != null && u.getUserPassword() != null
                         && passwordEncoder.matches(password, u.getUserPassword()))
                 .toList());
 
         if (user == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Identifiants incorrects");
+            int restants = ouverts.stream().mapToInt(this::echecPin).min().orElse(ESSAIS_PIN);
+            if (!ouverts.isEmpty() && restants == 0) return tropDEssais(ouverts);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(restants <= 2 && !ouverts.isEmpty()
+                    ? "Identifiants incorrects. Encore " + restants + " essai" + (restants > 1 ? "s" : "") + " avant un blocage de 5 minutes."
+                    : "Identifiants incorrects");
         }
+        reussitePin(user);
 
         if (!Boolean.TRUE.equals(user.getActive())) { // ✅ Mis à jour (getActive au lieu de getIsActive)
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -166,6 +224,8 @@ public class AppUserRessource {
         response.put("userEmail", user.getUserEmail());
         response.put("isFirstLogin", user.getFirstLogin()); // ✅ Mis à jour (getFirstLogin au lieu de getIsFirstLogin)
         response.put("structures", structuresAssociees);
+        // Jeton de connexion : à renvoyer dans l'en-tête Authorization de chaque requête
+        response.put("token", jetons.emettre(user));
 
         return ResponseEntity.ok(response);
     }
@@ -204,18 +264,32 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
     /** Changement de PIN depuis l'application : l'ancien PIN est obligatoire. */
     @PatchMapping("/reset-password/{id}")
     public ResponseEntity<?> resetPassword(@PathVariable String id, @RequestBody Map<String, String> request) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         AppUser user = appUserRepo.findById(id).orElse(null);
         String ancien = request.get("oldPassword");
         String nouveau = request.get("newPassword");
+        if (user != null && bloque(user)) return tropDEssais(List.of(user));
         if (user == null || ancien == null || user.getUserPassword() == null
                 || !passwordEncoder.matches(ancien, user.getUserPassword())) {
+            if (user != null && echecPin(user) == 0) return tropDEssais(List.of(user));
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Ancien code PIN incorrect");
         }
         if (!pinValide(nouveau)) {
             return ResponseEntity.badRequest().body("Le code PIN doit contenir exactement 4 chiffres");
         }
         appUserService.changePassword(id, nouveau);
-        return ResponseEntity.ok().build();
+        AppUser maj = appUserRepo.findById(id).orElseThrow();
+        return ResponseEntity.ok(Map.of("token", apresChangementPin(maj)));
+    }
+
+    /** Jeton neuf pour la personne connectée (l'application le renouvelle à chaque ouverture en ligne). */
+    @PostMapping("/jeton")
+    public ResponseEntity<?> renouvelerJeton() {
+        return io.c4us.masterbackend.securite.Appelant.id()
+                .flatMap(appUserRepo::findById)
+                .<ResponseEntity<?>>map(u -> ResponseEntity.ok(Map.of("token", jetons.emettre(u))))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("code", "CONNEXION_REQUISE", "message", "Connectez-vous pour continuer.")));
     }
 
     /**
@@ -272,6 +346,7 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
 
     @PatchMapping("/change-password/{id}")
     public ResponseEntity<?> changeFirstPassword(@PathVariable String id, @RequestBody Map<String, String> request) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         AppUser user = appUserRepo.findById(id).orElse(null);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Utilisateur non trouvé");
@@ -296,9 +371,9 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
 
         user.setUserPassword(passwordEncoder.encode(newPassword));
         user.setFirstLogin(false); // ✅ Mis à jour (setFirstLogin au lieu de setIsFirstLogin)
-        appUserRepo.save(user);
+        String jeton = apresChangementPin(user);
 
-        return ResponseEntity.ok(Map.of("message", "Mot de passe mis à jour avec succès"));
+        return ResponseEntity.ok(Map.of("message", "Mot de passe mis à jour avec succès", "token", jeton));
     }
 
     /**
@@ -316,6 +391,7 @@ public List<UserStructure> getUserStructures(@PathVariable String userId) {
 }
 @PostMapping("/{userId}/update-sync-date")
     public ResponseEntity<String> updateSyncDate(@PathVariable String userId) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(userId);
         appUserService.updateLastSyncDate(userId);
         return ResponseEntity.ok("Date de synchronisation mise à jour avec succès.");
     }
@@ -334,11 +410,13 @@ public List<UserStructure> getUserStructures(@PathVariable String userId) {
     @PutMapping(path = "/{id}/photo", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> changerPhoto(@PathVariable String id,
             @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         return ResponseEntity.ok(Map.of("userPhoto", appUserService.changerPhoto(id, file)));
     }
 
     @DeleteMapping("/{id}/photo")
     public ResponseEntity<Void> retirerPhoto(@PathVariable String id) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
         appUserService.retirerPhoto(id);
         return ResponseEntity.noContent().build();
     }
