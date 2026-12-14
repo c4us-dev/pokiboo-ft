@@ -9,6 +9,11 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import io.c4us.masterbackend.repo.AppUserRepo;
+import io.c4us.masterbackend.securite.FiltreJeton;
+import io.c4us.masterbackend.securite.Jetons;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -25,11 +30,20 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * Routes Pokiboo (web et mobile) : jeton de connexion vérifié par {@link FiltreJeton}.
+     * {@code app.pokiboo.auth=transition} (défaut) : les anciennes applications sans jeton passent encore ;
+     * {@code strict} : toute route non publique exige un jeton.
+     */
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, Jetons jetons, AppUserRepo utilisateurs,
+            @Value("${app.pokiboo.auth:transition}") String mode) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
             .cors(Customizer.withDefaults())
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .addFilterBefore(new FiltreJeton(jetons, utilisateurs, "strict".equalsIgnoreCase(mode.trim())),
+                    UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 // Autorise l'accès à Swagger et à la doc OpenAPI
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
