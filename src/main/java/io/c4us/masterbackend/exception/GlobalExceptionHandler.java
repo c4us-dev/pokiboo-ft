@@ -35,7 +35,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ForbiddenException.class)
     public ResponseEntity<Map<String, Object>> handleForbidden(ForbiddenException ex) {
-        return buildResponse(HttpStatus.FORBIDDEN, "FORBIDDEN", ex.getMessage());
+        return buildResponse(HttpStatus.FORBIDDEN, ex.getCode(), ex.getMessage());
     }
 
         @ExceptionHandler(UnauthorizedException.class)

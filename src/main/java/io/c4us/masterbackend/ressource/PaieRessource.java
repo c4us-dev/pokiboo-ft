@@ -31,6 +31,7 @@ public class PaieRessource {
     @GetMapping("/paie/{structureId}")
     public PaieDuMois mois(@PathVariable String structureId, @RequestParam(required = false) String mois) {
         acces.droit(structureId, PAIE);
+        acces.abonnement(structureId);
         return paie.mois(structureId, PaieService.lireMois(mois));
     }
 
@@ -41,6 +42,7 @@ public class PaieRessource {
         PaiementRequest r = new PaiementRequest(req.userId(), req.mois(), req.montant(), req.modePaiement(), req.note(),
                 io.c4us.masterbackend.securite.Appelant.acteur(req.payeParId()));
         acces.droit(structureId, PAIE);
+        acces.abonnement(structureId);
         return ResponseEntity.status(HttpStatus.CREATED).body(paie.payer(structureId, r));
     }
 
@@ -48,6 +50,7 @@ public class PaieRessource {
     @DeleteMapping("/paie/paiements/{id}")
     public ResponseEntity<Void> annuler(@PathVariable String id, @RequestParam String userId) {
         acces.paiement(id, PAIE);
+        acces.abonnementDePaiement(id);
         paie.annuler(id, io.c4us.masterbackend.securite.Appelant.acteur(userId));
         return ResponseEntity.noContent().build();
     }
@@ -65,6 +68,7 @@ public class PaieRessource {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au) {
         acces.droit(structureId, TABLEAU_BORD);
+        acces.offre(structureId, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
         return tableau.calculer(structureId, du, au);
     }
 }

@@ -47,6 +47,7 @@ public class CommandRessource {
             @RequestParam(value = "lastSync", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime lastSync) {
 
         acces.membre(codeStructure);
+        acces.abonnement(codeStructure);
         return ResponseEntity.ok(visibles(commandService.getCommandsUpdates(codeStructure, lastSync)));
     }
 
@@ -54,6 +55,8 @@ public class CommandRessource {
     @PostMapping
     public ResponseEntity<Command> createCommand(@RequestBody CommandDto commandDto) {
         acces.droit(commandDto.getCodeStructure(), CAISSE, VENTE_CREDIT);
+        // Une vente faite hors connexion avant l'expiration reste acceptée quand elle arrive après
+        acces.abonnementAu(commandDto.getCodeStructure(), io.c4us.masterbackend.service.CommandService.dateDeVente(commandDto.getOrderDate()));
         // Ce log DOIT apparaître dans votre console IDE si l'appel arrive
         System.out.println(
                 ">>> APPEL RECU : Commande ID " + commandDto.getId() + " pour " + commandDto.getCustomerName());
@@ -77,6 +80,7 @@ public class CommandRessource {
     @GetMapping("/{id}")
     public Command getOrderById(@PathVariable String id) {
         acces.commande(id);
+        acces.abonnementDeCommande(id);
         return commandService.findCommandById(id);
     }
 
@@ -96,12 +100,14 @@ public class CommandRessource {
     @GetMapping("/structure/{codeStructure}")
     public List<Command> getCommandsByStructure(@PathVariable String codeStructure) {
         acces.membre(codeStructure);
+        acces.abonnement(codeStructure);
         return visibles(commandService.findCommandsByStructure(codeStructure));
     }
 
     @GetMapping("/dashboard/summary")
     public ResponseEntity<Map<String, Double>> getSummary(@RequestParam Date date, @RequestParam String code) {
         acces.droit(code, TABLEAU_BORD);
+        acces.offre(code, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
         Double totalDepenses = depenseService.getSumByDate(date, code);
         Double totalCommandes = commandService.getSumByDate(date, code);
 
@@ -119,6 +125,7 @@ public class CommandRessource {
             @RequestParam java.sql.Date date,
             @RequestParam String code) {
         acces.droit(code, TABLEAU_BORD);
+        acces.offre(code, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
         return ResponseEntity.ok(commandService.getSumByPaymentMethod(date, code));
     }
 
@@ -128,6 +135,7 @@ public class CommandRessource {
         // Qui annule : la personne connectée (jeton), pas un identifiant envoyé dans la requête
         String userId = io.c4us.masterbackend.securite.Appelant.acteur(corps == null ? null : corps.get("userId"));
         acces.commande(id);
+        acces.abonnementDeCommande(id);
         Command updatedCommand = commandService.cancelOrder(id, userId);
         return ResponseEntity.ok(updatedCommand);
     }
@@ -135,6 +143,7 @@ public class CommandRessource {
     @PutMapping("/settle/{id}")
     public ResponseEntity<Command> settleCredit(@PathVariable String id, @RequestBody SettleCreditDto dto) {
         acces.commande(id);
+        acces.abonnementDeCommande(id);
         Command updatedCommand = commandService.settleCredit(
                 id,
                 dto.getAmountPaid(),
@@ -148,6 +157,7 @@ public class CommandRessource {
     @GetMapping("/structure/{codeStructure}/sales-by-user")
     public ResponseEntity<List<UserSalesDto>> getSalesByUser(@PathVariable String codeStructure) {
         acces.droit(codeStructure, TABLEAU_BORD);
+        acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
         try {
             List<UserSalesDto> stats = commandService.getSalesByUserForStructure(codeStructure);
             return ResponseEntity.ok(stats);
@@ -163,6 +173,7 @@ public ResponseEntity<Map<String, Double>> getMonthlyDailySales(
         @RequestParam String period) { // period sera au format "YYYY-MM" (ex: "2026-07")
     
     acces.droit(codeStructure, TABLEAU_BORD);
+    acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
     Map<String, Double> salesData = commandService.getDailySalesForMonth(codeStructure, period);
     return ResponseEntity.ok(salesData);
 }

@@ -112,7 +112,10 @@ public class AppUserRessource {
             @RequestParam(required = false) String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
         // Ajout d'un membre à un business : droit Gérer l'équipe (sans business : inscription, publique)
-        if (codeStructure != null && !codeStructure.isBlank()) acces.droit(codeStructure, Fonctionnalite.EQUIPE);
+        if (codeStructure != null && !codeStructure.isBlank()) {
+            acces.droit(codeStructure, Fonctionnalite.EQUIPE);
+            acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
+        }
         try {
             AppUser createdUser;
             // Une création à la fois : deux envois rapprochés (double appui, réseau lent) créaient deux
@@ -138,6 +141,7 @@ public class AppUserRessource {
             @RequestParam String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
         acces.droit(codeStructure, Fonctionnalite.EQUIPE);
+        acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
         try {
             appUserService.associateUserToStructure(userId, codeStructure, role);
             return ResponseEntity
@@ -240,6 +244,7 @@ public class AppUserRessource {
    @GetMapping("/users/{codeStructure}")
 public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String codeStructure) {
     acces.droit(codeStructure, Fonctionnalite.EQUIPE);
+    acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
     return ResponseEntity.ok(appUserService.getAllUsersByStructure(codeStructure));
 }
 

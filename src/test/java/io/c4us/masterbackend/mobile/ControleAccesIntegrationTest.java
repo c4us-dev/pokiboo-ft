@@ -200,6 +200,9 @@ class ControleAccesIntegrationTest {
         Structure s = new Structure();
         s.setNomStructure("Accès " + nom + " " + UUID.randomUUID());
         s.setCodeStructure("X" + UUID.randomUUID().toString().substring(0, 6));
+        s.setDashboard(true);
+        s.setUserManagement(true);
+        s.setLoyaltyAccess(true);
         return structures.save(s);
     }
 

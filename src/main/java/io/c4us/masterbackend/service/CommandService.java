@@ -336,7 +336,7 @@ public class CommandService {
                 if (email != null) {
                     emailService.sendStockAlertEmail(email, product.getProductName(), product.getProductQte(), seuil);
                 } else {
-                    log.warn("Alerte stock {} : aucune adresse email pour la structure {}", product.getProductName(), codeStructure);
+                    log.debug("Alerte stock {} : pas d'e-mail (adresse absente ou non incluse dans l'offre) pour {}", product.getProductName(), codeStructure);
                 }
             }
             productRepo.save(product);
@@ -353,15 +353,17 @@ public class CommandService {
     }
 
     /** Email de la structure ; l'application envoie son identifiant ou son code dans codeStructure. */
+    /** Adresse où envoyer l'alerte de stock ; aucune si l'offre n'inclut pas les alertes par e-mail. */
     private String emailStructure(String codeStructure) {
         if (codeStructure == null) return null;
         Optional<Structure> s = structureRepo.findById(codeStructure);
         if (s.isEmpty()) s = structureRepo.findByCodeStructure(codeStructure).stream().findFirst();
-        return s.map(Structure::getEmailStructure).filter(e -> !e.isBlank()).orElse(null);
+        return s.filter(x -> Boolean.TRUE.equals(x.getStockAlerte()) && Boolean.TRUE.equals(x.getEmailAlerte()))
+                .map(Structure::getEmailStructure).filter(e -> e != null && !e.isBlank()).orElse(null);
     }
 
     /** Date envoyée par le téléphone (vente hors ligne), bornée pour éviter les dates absurdes. */
-    static LocalDateTime dateDeVente(String brute) {
+    public static LocalDateTime dateDeVente(String brute) {
         LocalDateTime maintenant = LocalDateTime.now();
         if (brute == null || brute.isBlank()) return maintenant;
         LocalDateTime d;

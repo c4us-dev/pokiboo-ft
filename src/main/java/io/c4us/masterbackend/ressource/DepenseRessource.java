@@ -23,12 +23,14 @@ public class DepenseRessource {
     @PostMapping
     public ResponseEntity<Depense> add(@RequestBody Depense depense) {
         acces.droit(depense.getCodeStructure(), DEPENSES);
+        acces.abonnement(depense.getCodeStructure());
         return ResponseEntity.ok(depenseService.saveDepense(depense));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         acces.depense(id, DEPENSES);
+        acces.abonnementDeDepense(id);
         depenseService.deleteDepense(id);
         return ResponseEntity.noContent().build();
     }
@@ -36,12 +38,14 @@ public class DepenseRessource {
     @GetMapping("/structure/{code}")
     public ResponseEntity<List<Depense>> list(@PathVariable String code) {
         acces.droit(code, DEPENSES, TABLEAU_BORD);
+        acces.abonnement(code);
         return ResponseEntity.ok(depenseService.getAllByStructure(code));
     }
 
     @GetMapping("/sum/day")
     public ResponseEntity<Double> getDaySum(@RequestParam Date date, @RequestParam String code) {
         acces.droit(code, DEPENSES, TABLEAU_BORD);
+        acces.abonnement(code);
         return ResponseEntity.ok(depenseService.getSumByDate(date, code));
     }
 
@@ -51,6 +55,7 @@ public class DepenseRessource {
             @RequestParam Date end, 
             @RequestParam String code) {
         acces.droit(code, DEPENSES, TABLEAU_BORD);
+        acces.abonnement(code);
         return ResponseEntity.ok(depenseService.getSumBetween(start, end, code));
     }
 
@@ -59,6 +64,7 @@ public class DepenseRessource {
             @PathVariable String code,
             @RequestParam String period) { // Prend en paramètre la période (ex: "2026-07")
         acces.droit(code, DEPENSES, TABLEAU_BORD);
+        acces.abonnement(code);
         return ResponseEntity.ok(depenseService.getMonthlyDailyExpenses(code, period));
     }
 
@@ -66,6 +72,7 @@ public class DepenseRessource {
     public ResponseEntity<List<Map<String, Object>>> getExpensesGroupedByUser(
             @PathVariable String code) {
         acces.droit(code, DEPENSES, TABLEAU_BORD);
+        acces.abonnement(code);
         return ResponseEntity.ok(depenseService.getExpensesGroupedByUser(code));
     }
 }
