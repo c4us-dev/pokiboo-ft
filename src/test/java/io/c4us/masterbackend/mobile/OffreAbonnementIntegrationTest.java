@@ -129,7 +129,7 @@ class OffreAbonnementIntegrationTest {
         Structure s = new Structure();
         s.setNomStructure("Offre " + UUID.randomUUID());
         s.setCodeStructure("O" + UUID.randomUUID().toString().substring(0, 6));
-        s.setEndSub(fin);
+        s.setEndSub(fin.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)); // la base garde des microsecondes, Linux donne des nanosecondes
         s.setGracePeriode(grace);
         s.setCout(5000);
         s.setDashboard(options);
