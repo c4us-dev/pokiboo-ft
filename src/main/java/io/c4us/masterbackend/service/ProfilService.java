@@ -157,8 +157,9 @@ public class ProfilService {
             creerDepart(GERANT, DESCRIPTION_GERANT, false, 1, EnumSet.complementOf(EnumSet.of(BUSINESS)));
             creerDepart(GESTIONNAIRE, "Ventes, catalogue, stock, dépenses et tableau de bord.", false, 2,
                     EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD));
-            creerDepart(VENTE, "Caisse, ventes et consultation du stock.", false, 3,
-                    EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, STOCK_VOIR));
+            // La vendeuse ne voit que ses propres ventes : pas de VENTES_HISTORIQUE
+            creerDepart(VENTE, "Caisse, ses propres ventes et consultation du stock.", false, 3,
+                    EnumSet.of(CAISSE, VENTE_CREDIT, STOCK_VOIR));
             reprise = true;
         } else {
             reprise = renommerProprietaire();
