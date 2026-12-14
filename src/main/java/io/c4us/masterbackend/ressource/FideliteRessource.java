@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -27,25 +29,30 @@ import lombok.RequiredArgsConstructor;
 public class FideliteRessource {
 
     private final FideliteService service;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     /** Mois de l'utilisateur connecté : ventes, ristourne, salaire de base et total (menu « Mon profil »). */
     @GetMapping("/vendeur/{userId}")
     public MonMois monMois(@PathVariable String userId, @RequestParam(required = false) String mois) {
+        acces.soiMemeOu(userId, PAIE, TABLEAU_BORD);
         return service.monMois(userId, mois == null || mois.isBlank() ? null : YearMonth.parse(mois));
     }
 
     @GetMapping("/{structureId}")
     public Programme lire(@PathVariable String structureId) {
+        acces.membre(structureId);
         return service.lire(structureId);
     }
 
     @PutMapping("/{structureId}")
     public Programme enregistrer(@PathVariable String structureId, @RequestBody Programme programme) {
+        acces.droit(structureId, REGLAGES);
         return service.enregistrer(structureId, programme);
     }
 
     @GetMapping("/{structureId}/clients")
     public List<ClientPoints> clients(@PathVariable String structureId) {
+        acces.droit(structureId, REGLAGES);
         return service.clients(structureId);
     }
 
@@ -54,6 +61,7 @@ public class FideliteRessource {
     public List<RistourneVendeur> ristournes(@PathVariable String structureId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au) {
+        acces.droit(structureId, REGLAGES, PAIE, TABLEAU_BORD);
         return service.ristournes(structureId, du, au);
     }
 }

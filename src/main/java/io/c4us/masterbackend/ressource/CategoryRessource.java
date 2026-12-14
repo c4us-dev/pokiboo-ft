@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import static io.c4us.masterbackend.constant.Constant.PHOTO_DIRECTORY;
 
 import java.io.IOException;
@@ -27,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 public class CategoryRessource {
 
     private final CategoryService categoryService;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     /**
      * SYNC : Récupère les catégories modifiées pour une structure donnée.
@@ -38,11 +41,13 @@ public class CategoryRessource {
             @RequestParam(value = "lastSync", required = false) 
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime lastSync) {
         
+        acces.membre(codeStructure);
         return ResponseEntity.ok(categoryService.getCategoriesUpdates(codeStructure, lastSync));
     }
 
 @PostMapping
     public ResponseEntity<?> createCategory(@RequestBody Category category) {
+        acces.droit(category.getCodeStructure(), CATALOGUE);
         try {
             Category created = categoryService.createCategory(category);
             return ResponseEntity.created(URI.create("/category/" + created.getId()))
@@ -58,6 +63,7 @@ public class CategoryRessource {
     public ResponseEntity<Category> updateStatus(
             @PathVariable String id,
             @RequestBody CategoryStatusUpdateDTO dto) {
+        acces.categorie(id, CATALOGUE);
         Category updated = categoryService.updateActiveStatus(id, dto.isActive());
         return ResponseEntity.ok(updated);
     }
@@ -72,21 +78,25 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "10") int size) {
     
+    acces.interdit();
     return ResponseEntity.ok(categoryService.getAllCategories(page, size));
 }
 
     @GetMapping("/{id}")
     public ResponseEntity<Category> getCategory(@PathVariable(value = "id") String id) {
+        acces.categorie(id);
         return ResponseEntity.ok().body(categoryService.getCategory(id));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Category> delCategory(@PathVariable(value = "id") String id) {
+        acces.categorie(id, CATALOGUE);
         return ResponseEntity.ok().body(categoryService.delCategory(id));
     }
 
     @GetMapping("/structure/{codeStructure}")
     public ResponseEntity<List<Category>> getByStructure(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         return ResponseEntity.ok(categoryService.getCategoryByStructure(codeStructure));
     }
 
@@ -95,6 +105,8 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
             @PathVariable String id,
             @RequestBody Category categoryDetails) {
         // On s'assure que l'ID est bien celui de l'URL
+        acces.categorie(id, CATALOGUE);
+        if (categoryDetails.getCodeStructure() != null) acces.droit(categoryDetails.getCodeStructure(), CATALOGUE);
         categoryDetails.setId(id);
         Category updatedCategory = categoryService.updateCategory(categoryDetails);
         return ResponseEntity.ok(updatedCategory);
@@ -102,6 +114,7 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
 
     @PutMapping("/photo")
     public ResponseEntity<String> uploadPhoto(@RequestParam("id") String id, @RequestParam("file") MultipartFile file) {
+        acces.categorie(id, CATALOGUE);
         return ResponseEntity.ok().body(categoryService.uploadPhoto(id, file));
     }
 
@@ -110,6 +123,7 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
             @RequestParam String name,
             @RequestParam String codeStructure) {
         
+        acces.membre(codeStructure);
         boolean exists = categoryService.isNameDuplicate(name, codeStructure);
         return ResponseEntity.ok(exists);
     }
@@ -122,6 +136,7 @@ public ResponseEntity<org.springframework.data.domain.Page<Category>> getAllCate
 
 @GetMapping("/count/structure/{codeStructure}")
     public ResponseEntity<Long> countCategoriesByStructure(@PathVariable String codeStructure) {
+        acces.membre(codeStructure);
         long count = categoryService.countCategoriesByStructure(codeStructure);
         return ResponseEntity.ok(count);
     }

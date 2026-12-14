@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import io.c4us.masterbackend.domain.Depense;
 import io.c4us.masterbackend.service.DepenseService;
 import lombok.RequiredArgsConstructor;
@@ -16,25 +18,30 @@ import java.util.Map; // <-- Importation ajoutée pour la Map
 public class DepenseRessource {
 
     private final DepenseService depenseService;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
     @PostMapping
     public ResponseEntity<Depense> add(@RequestBody Depense depense) {
+        acces.droit(depense.getCodeStructure(), DEPENSES);
         return ResponseEntity.ok(depenseService.saveDepense(depense));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
+        acces.depense(id, DEPENSES);
         depenseService.deleteDepense(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/structure/{code}")
     public ResponseEntity<List<Depense>> list(@PathVariable String code) {
+        acces.droit(code, DEPENSES, TABLEAU_BORD);
         return ResponseEntity.ok(depenseService.getAllByStructure(code));
     }
 
     @GetMapping("/sum/day")
     public ResponseEntity<Double> getDaySum(@RequestParam Date date, @RequestParam String code) {
+        acces.droit(code, DEPENSES, TABLEAU_BORD);
         return ResponseEntity.ok(depenseService.getSumByDate(date, code));
     }
 
@@ -43,6 +50,7 @@ public class DepenseRessource {
             @RequestParam Date start, 
             @RequestParam Date end, 
             @RequestParam String code) {
+        acces.droit(code, DEPENSES, TABLEAU_BORD);
         return ResponseEntity.ok(depenseService.getSumBetween(start, end, code));
     }
 
@@ -50,12 +58,14 @@ public class DepenseRessource {
     public ResponseEntity<Map<String, Double>> getMonthlyDailyExpenses(
             @PathVariable String code,
             @RequestParam String period) { // Prend en paramètre la période (ex: "2026-07")
+        acces.droit(code, DEPENSES, TABLEAU_BORD);
         return ResponseEntity.ok(depenseService.getMonthlyDailyExpenses(code, period));
     }
 
     @GetMapping("/structure/{code}/by-user")
     public ResponseEntity<List<Map<String, Object>>> getExpensesGroupedByUser(
             @PathVariable String code) {
+        acces.droit(code, DEPENSES, TABLEAU_BORD);
         return ResponseEntity.ok(depenseService.getExpensesGroupedByUser(code));
     }
 }

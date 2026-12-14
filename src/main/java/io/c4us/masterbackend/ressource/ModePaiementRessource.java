@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import io.c4us.masterbackend.DTOs.ModePaiementDto;
 import io.c4us.masterbackend.saas.service.LogoStorage;
 import io.c4us.masterbackend.service.ModePaiementService;
@@ -20,8 +22,10 @@ public class ModePaiementRessource {
 
     private final ModePaiementService service;
     private final LogoStorage logos;
+    private final io.c4us.masterbackend.securite.Acces acces;
 
-    public ModePaiementRessource(ModePaiementService service, LogoStorage logos) {
+    public ModePaiementRessource(ModePaiementService service, LogoStorage logos, io.c4us.masterbackend.securite.Acces acces) {
+        this.acces = acces;
         this.service = service;
         this.logos = logos;
     }
@@ -32,10 +36,14 @@ public class ModePaiementRessource {
 
     /** Modes proposés, avec ceux acceptés par le commerce marqués « disponible ». */
     @GetMapping("/structure/{id}")
-    public List<ModePaiementDto> pourStructure(@PathVariable String id) { return service.pourStructure(id); }
+    public List<ModePaiementDto> pourStructure(@PathVariable String id) {
+        acces.membre(id);
+        return service.pourStructure(id);
+    }
 
     @PutMapping("/structure/{id}")
     public List<ModePaiementDto> choisir(@PathVariable String id, @RequestBody ModePaiementDto.Selection selection) {
+        acces.droit(id, REGLAGES);
         return service.choisir(id, selection.ids());
     }
 

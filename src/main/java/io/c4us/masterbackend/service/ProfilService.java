@@ -246,6 +246,12 @@ public class ProfilService {
         return null;
     }
 
+    /** Profil du propriétaire (profil système) : on ne le modifie pas depuis la gestion d'équipe. */
+    @Transactional(readOnly = true)
+    public boolean estProprietaire(String nom) {
+        return nom != null && profils.findByNomIgnoreCase(nom.trim()).map(Profil::isSysteme).orElse(false);
+    }
+
     /**
      * Profil d'un membre ajouté à un business : jamais le profil propriétaire (une demande
      * « Administrateur » ou « Super admin » d'une ancienne version de l'app donne « Gérant »).

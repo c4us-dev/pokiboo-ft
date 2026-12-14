@@ -1,5 +1,7 @@
 package io.c4us.masterbackend.ressource;
 
+import static io.c4us.masterbackend.constant.Fonctionnalite.*;
+
 import java.sql.Date;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -26,6 +28,14 @@ public class CommandRessource {
 
     private final CommandService commandService;
     private final DepenseService depenseService;
+    private final io.c4us.masterbackend.securite.Acces acces;
+
+    /** Sans le droit « Voir les ventes de toute l'équipe » : seulement ses propres ventes. */
+    private List<Command> visibles(List<Command> commandes) {
+        if (acces.peut(VENTES_HISTORIQUE)) return commandes;
+        String moi = io.c4us.masterbackend.securite.Appelant.id().orElse("");
+        return commandes.stream().filter(c -> moi.equals(c.getUserId())).toList();
+    }
 
     /**
      * ENDPOINT DE SYNCHRONISATION (Crucial pour Flutter)
@@ -36,12 +46,14 @@ public class CommandRessource {
             @PathVariable String codeStructure,
             @RequestParam(value = "lastSync", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime lastSync) {
 
-        return ResponseEntity.ok(commandService.getCommandsUpdates(codeStructure, lastSync));
+        acces.membre(codeStructure);
+        return ResponseEntity.ok(visibles(commandService.getCommandsUpdates(codeStructure, lastSync)));
     }
 
     // POST : Créer une nouvelle commande (ID généré par Flutter)
     @PostMapping
     public ResponseEntity<Command> createCommand(@RequestBody CommandDto commandDto) {
+        acces.droit(commandDto.getCodeStructure(), CAISSE, VENTE_CREDIT);
         // Ce log DOIT apparaître dans votre console IDE si l'appel arrive
         System.out.println(
                 ">>> APPEL RECU : Commande ID " + commandDto.getId() + " pour " + commandDto.getCustomerName());
@@ -57,33 +69,39 @@ public class CommandRessource {
 
     @GetMapping
     public List<Command> getAllCommand() {
+        acces.interdit();
         return commandService.findAllCommand();
     }
 
     // Changement de Long vers String pour l'ID UUID
     @GetMapping("/{id}")
     public Command getOrderById(@PathVariable String id) {
+        acces.commande(id);
         return commandService.findCommandById(id);
     }
 
     @PutMapping("/{id}/status")
     public Command updateOrderStatus(@PathVariable String id, @RequestBody String newStatus) {
+        acces.interdit(); // contournait les règles d'annulation ; aucune application ne l'utilise
         return commandService.updateStatus(id, newStatus);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteOrder(@PathVariable String id) {
+        acces.interdit(); // une vente s'annule, elle ne se supprime pas
         commandService.deleteOrder(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/structure/{codeStructure}")
     public List<Command> getCommandsByStructure(@PathVariable String codeStructure) {
-        return commandService.findCommandsByStructure(codeStructure);
+        acces.membre(codeStructure);
+        return visibles(commandService.findCommandsByStructure(codeStructure));
     }
 
     @GetMapping("/dashboard/summary")
     public ResponseEntity<Map<String, Double>> getSummary(@RequestParam Date date, @RequestParam String code) {
+        acces.droit(code, TABLEAU_BORD);
         Double totalDepenses = depenseService.getSumByDate(date, code);
         Double totalCommandes = commandService.getSumByDate(date, code);
 
@@ -100,6 +118,7 @@ public class CommandRessource {
     public ResponseEntity<Map<String, Double>> getPaymentStats(
             @RequestParam java.sql.Date date,
             @RequestParam String code) {
+        acces.droit(code, TABLEAU_BORD);
         return ResponseEntity.ok(commandService.getSumByPaymentMethod(date, code));
     }
 
@@ -108,12 +127,14 @@ public class CommandRessource {
             @RequestBody(required = false) java.util.Map<String, String> corps) {
         // Qui annule : la personne connectée (jeton), pas un identifiant envoyé dans la requête
         String userId = io.c4us.masterbackend.securite.Appelant.acteur(corps == null ? null : corps.get("userId"));
+        acces.commande(id);
         Command updatedCommand = commandService.cancelOrder(id, userId);
         return ResponseEntity.ok(updatedCommand);
     }
 
     @PutMapping("/settle/{id}")
     public ResponseEntity<Command> settleCredit(@PathVariable String id, @RequestBody SettleCreditDto dto) {
+        acces.commande(id);
         Command updatedCommand = commandService.settleCredit(
                 id,
                 dto.getAmountPaid(),
@@ -126,6 +147,7 @@ public class CommandRessource {
 
     @GetMapping("/structure/{codeStructure}/sales-by-user")
     public ResponseEntity<List<UserSalesDto>> getSalesByUser(@PathVariable String codeStructure) {
+        acces.droit(codeStructure, TABLEAU_BORD);
         try {
             List<UserSalesDto> stats = commandService.getSalesByUserForStructure(codeStructure);
             return ResponseEntity.ok(stats);
@@ -140,6 +162,7 @@ public ResponseEntity<Map<String, Double>> getMonthlyDailySales(
         @PathVariable String codeStructure,
         @RequestParam String period) { // period sera au format "YYYY-MM" (ex: "2026-07")
     
+    acces.droit(codeStructure, TABLEAU_BORD);
     Map<String, Double> salesData = commandService.getDailySalesForMonth(codeStructure, period);
     return ResponseEntity.ok(salesData);
 }
