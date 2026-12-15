@@ -67,8 +67,7 @@ public class PaieRessource {
     public TableauDeBord tableauDeBord(@PathVariable String structureId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au) {
-        acces.droit(structureId, TABLEAU_BORD);
-        acces.offre(structureId, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
+        acces.fonctionnalite(structureId, TABLEAU_BORD);
         return tableau.calculer(structureId, du, au);
     }
 }

@@ -106,8 +106,8 @@ public class CommandRessource {
 
     @GetMapping("/dashboard/summary")
     public ResponseEntity<Map<String, Double>> getSummary(@RequestParam Date date, @RequestParam String code) {
-        acces.droit(code, TABLEAU_BORD);
-        acces.offre(code, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
+        // Tableau de bord ou mini tableau de bord (téléphone), chacun selon l'offre et le profil
+        acces.fonctionnalite(code, TABLEAU_BORD, MINI_TABLEAU_BORD);
         Double totalDepenses = depenseService.getSumByDate(date, code);
         Double totalCommandes = commandService.getSumByDate(date, code);
 
@@ -124,8 +124,8 @@ public class CommandRessource {
     public ResponseEntity<Map<String, Double>> getPaymentStats(
             @RequestParam java.sql.Date date,
             @RequestParam String code) {
-        acces.droit(code, TABLEAU_BORD);
-        acces.offre(code, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
+        // Tableau de bord ou mini tableau de bord (téléphone), chacun selon l'offre et le profil
+        acces.fonctionnalite(code, TABLEAU_BORD, MINI_TABLEAU_BORD);
         return ResponseEntity.ok(commandService.getSumByPaymentMethod(date, code));
     }
 
@@ -156,8 +156,8 @@ public class CommandRessource {
 
     @GetMapping("/structure/{codeStructure}/sales-by-user")
     public ResponseEntity<List<UserSalesDto>> getSalesByUser(@PathVariable String codeStructure) {
-        acces.droit(codeStructure, TABLEAU_BORD);
-        acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
+        // Tableau de bord ou mini tableau de bord (téléphone), chacun selon l'offre et le profil
+        acces.fonctionnalite(codeStructure, TABLEAU_BORD, MINI_TABLEAU_BORD);
         try {
             List<UserSalesDto> stats = commandService.getSalesByUserForStructure(codeStructure);
             return ResponseEntity.ok(stats);
@@ -172,8 +172,8 @@ public ResponseEntity<Map<String, Double>> getMonthlyDailySales(
         @PathVariable String codeStructure,
         @RequestParam String period) { // period sera au format "YYYY-MM" (ex: "2026-07")
     
-    acces.droit(codeStructure, TABLEAU_BORD);
-    acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.TABLEAU_DE_BORD);
+    // Tableau de bord ou mini tableau de bord (téléphone), chacun selon l'offre et le profil
+    acces.fonctionnalite(codeStructure, TABLEAU_BORD, MINI_TABLEAU_BORD);
     Map<String, Double> salesData = commandService.getDailySalesForMonth(codeStructure, period);
     return ResponseEntity.ok(salesData);
 }

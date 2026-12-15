@@ -113,8 +113,7 @@ public class AppUserRessource {
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
         // Ajout d'un membre à un business : droit Gérer l'équipe (sans business : inscription, publique)
         if (codeStructure != null && !codeStructure.isBlank()) {
-            acces.droit(codeStructure, Fonctionnalite.EQUIPE);
-            acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
+            acces.fonctionnalite(codeStructure, Fonctionnalite.EQUIPE);
         }
         try {
             AppUser createdUser;
@@ -140,8 +139,7 @@ public class AppUserRessource {
             @PathVariable String userId,
             @RequestParam String codeStructure,
             @RequestParam(required = false, defaultValue = "COLLABORATEUR") String role) {
-        acces.droit(codeStructure, Fonctionnalite.EQUIPE);
-        acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
+        acces.fonctionnalite(codeStructure, Fonctionnalite.EQUIPE);
         try {
             appUserService.associateUserToStructure(userId, codeStructure, role);
             return ResponseEntity
@@ -243,8 +241,7 @@ public class AppUserRessource {
     // Dans StructureRessource.java
    @GetMapping("/users/{codeStructure}")
 public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String codeStructure) {
-    acces.droit(codeStructure, Fonctionnalite.EQUIPE);
-    acces.offre(codeStructure, io.c4us.masterbackend.securite.Acces.Option.EQUIPE);
+    acces.fonctionnalite(codeStructure, Fonctionnalite.EQUIPE);
     return ResponseEntity.ok(appUserService.getAllUsersByStructure(codeStructure));
 }
 

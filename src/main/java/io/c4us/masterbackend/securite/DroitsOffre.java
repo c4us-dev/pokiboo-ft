@@ -41,6 +41,11 @@ public final class DroitsOffre {
                 s.getLoyaltyAccess(), s.getIaActive());
     }
 
+    /** L'offre du business inclut-elle cette fonctionnalité ? */
+    public static boolean inclut(Structure s, Fonctionnalite f) {
+        return !exclues(s).contains(f);
+    }
+
     /** Parmi ces codes de fonctionnalités, ceux que l'offre n'inclut pas (dans l'ordre du catalogue). */
     public static List<Fonctionnalite> horsOffre(Set<Fonctionnalite> exclues, Collection<String> codes) {
         return exclues.stream().filter(f -> codes.contains(f.name())).toList();

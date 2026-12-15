@@ -15,11 +15,8 @@ public class ProfilRessource {
 
     public ProfilRessource(ProfilService service) { this.service = service; }
 
-    /** Profils proposés pour un membre ; avec {@code business}, seulement ceux que son offre permet. */
     @GetMapping
-    public List<ProfilDto> assignables(@RequestParam(value = "business", required = false) String business) {
-        return service.assignables(business);
-    }
+    public List<ProfilDto> assignables() { return service.assignables(); }
 
     @GetMapping("/droits")
     public ProfilDto droits(@RequestParam("profil") String profil) { return service.droitsDe(profil); }

@@ -163,6 +163,33 @@ class ControleAccesIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void uneFonctionnaliteSOuvreSiLOffreLInclutPuisSiLeProfilLaCochee() throws Exception {
+        // A : offre avec le mini tableau de bord seulement ; B : ni l'un ni l'autre
+        a.setDashboard(false);
+        a.setMiniDashboard(true);
+        a = structures.save(a);
+        b.setDashboard(false);
+        b.setMiniDashboard(false);
+        b = structures.save(b);
+        String resume = "/command/dashboard/summary?date=2026-12-01&code=";
+
+        // offre et profil : ouvert
+        String mini = jeton(membre(a, "Mini", profil("MINI_TABLEAU_BORD")));
+        mvc.perform(avec(get(resume + a.getIdStructure()), mini)).andExpect(status().isOk());
+        // le tableau de bord complet n'est pas dans l'offre : fermé, même pour ce profil
+        mvc.perform(avec(get("/tableau-de-bord/" + a.getIdStructure()), mini))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("OFFRE_NON_INCLUSE"));
+        // dans l'offre mais pas dans le profil : fermé
+        String complet = jeton(membre(a, "Complet", profil("TABLEAU_BORD")));
+        mvc.perform(avec(get(resume + a.getIdStructure()), complet))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.not("OFFRE_NON_INCLUSE")));
+        // coché dans le profil mais pas dans l'offre : jamais ouvert
+        String tout = jeton(membre(b, "Tout", profil("TABLEAU_BORD", "MINI_TABLEAU_BORD")));
+        mvc.perform(avec(get(resume + b.getIdStructure()), tout))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("OFFRE_NON_INCLUSE"));
+    }
+
     /** Profil de test avec ces seules fonctionnalités ; renvoie son nom. */
     private String profil(String... codes) {
         Profil p = new Profil();
