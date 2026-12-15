@@ -23,7 +23,8 @@ public final class PokibooAdminDtos {
                           Integer nombreBusiness, Integer categoriesParBusiness, Integer produitsParBusiness,
                           boolean smsAlerte, boolean stockAlerte, boolean emailAlerte, boolean tableauDeBord,
                           boolean miniTableauDeBord, boolean tableauDeBordWeb, boolean gestionEquipe,
-                          boolean fidelite, boolean ia, boolean actif, long utilisations) {}
+                          boolean fidelite, boolean ia, boolean actif, long utilisations,
+                          java.util.List<String> fonctionnalitesExclues) {}
 
     public record PlanRequest(@NotBlank(message = "Le nom du plan est obligatoire.")
                               @Size(max = 60, message = "Nom trop long (60 caractères maximum).") String nom,
@@ -56,9 +57,10 @@ public final class PokibooAdminDtos {
 
     /** Profil côté super-admin ; {@code utilisateurs} : comptes qui portent ce profil. */
     public record ProfilAdminDto(String id, String nom, String description, boolean systeme, boolean actif, int ordre,
-                                 java.util.List<String> fonctionnalites, long utilisateurs) {}
+                                 java.util.List<String> fonctionnalites, long utilisateurs, String offre) {}
 
     public record ProfilRequest(@NotBlank(message = "Le nom est obligatoire.") @Size(max = 40, message = "Nom trop long (40 caractères maximum).") String nom,
                                 @Size(max = 300, message = "Description trop longue (300 caractères maximum).") String description,
-                                Boolean actif, Integer ordre, java.util.List<String> fonctionnalites) {}
+                                Boolean actif, Integer ordre, java.util.List<String> fonctionnalites,
+                                /** Nom du plan ; vide : aucune offre. Lu avec les fonctionnalités. */ String offre) {}
 }

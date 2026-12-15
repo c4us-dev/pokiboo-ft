@@ -14,6 +14,8 @@ import io.c4us.masterbackend.repo.TypeStructureRepo;
 import io.c4us.masterbackend.repo.UserStructureRepo;
 import io.c4us.masterbackend.repo.VilleStructureRepo;
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.*;
+import io.c4us.masterbackend.securite.DroitsOffre;
+import io.c4us.masterbackend.service.ProfilService;
 import io.c4us.masterbackend.service.StructureService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,15 +42,17 @@ public class PokibooAdminService {
     private final StructureRepo structures;
     private final UserStructureRepo liens;
     private final StructureService structureService;
+    private final ProfilService profilService;
 
     public PokibooAdminService(TypeStructureRepo types, VilleStructureRepo villes, SubscriptionPlanRepo plans,
-                               StructureRepo structures, UserStructureRepo liens, StructureService structureService) {
+                               StructureRepo structures, UserStructureRepo liens, StructureService structureService, ProfilService profilService) {
         this.types = types;
         this.villes = villes;
         this.plans = plans;
         this.structures = structures;
         this.liens = liens;
         this.structureService = structureService;
+        this.profilService = profilService;
     }
 
     // --- Types de structure
@@ -164,6 +168,7 @@ public class PokibooAdminService {
     public PlanDto modifierPlan(Long id, PlanRequest req) {
         SubscriptionPlan p = plans.findById(id).orElseThrow(() -> new ResourceNotFoundException("Plan introuvable."));
         String nom = nom(req.nom());
+        String ancienNom = p.getName();
         if (!nom.equals(p.getName())) {
             if (!nom.equalsIgnoreCase(p.getName()) && plans.existsByNameIgnoreCase(nom)) {
                 throw new ConflictException("Un plan porte déjà ce nom.");
@@ -173,6 +178,8 @@ public class PokibooAdminService {
         appliquer(p, req, nom);
         SubscriptionPlan enregistre = plans.save(p);
         structureService.appliquerOffreAuxBusiness(enregistre);
+        // Profils rattachés : suivent le nom et perdent ce que l'offre n'inclut plus
+        profilService.suivreOffre(ancienNom, enregistre);
         return planDto(enregistre);
     }
 
@@ -181,6 +188,8 @@ public class PokibooAdminService {
         SubscriptionPlan p = plans.findById(id).orElseThrow(() -> new ResourceNotFoundException("Plan introuvable."));
         long n = structures.countByPlanStructure(p.getName());
         if (n > 0) throw new ConflictException(n + " structure(s) sont sur ce plan : désactivez-le plutôt.");
+        long np = profilService.nombreSurOffre(p.getName());
+        if (np > 0) throw new ConflictException(np + " profil(s) sont rattachés à ce plan : changez leur offre ou désactivez le plan.");
         plans.delete(p);
     }
 
@@ -222,7 +231,8 @@ public class PokibooAdminService {
                 vrai(p.getSmsAlerte()), vrai(p.getStockAlerte()), vrai(p.getEmailAlerte()), vrai(p.getDashboard()),
                 vrai(p.getMiniDashboard()), vrai(p.getDashboardWeb()), vrai(p.getUserManagement()),
                 vrai(p.getLoyaltyAccess()), vrai(p.getIaActive()), !Boolean.FALSE.equals(p.getIsActive()),
-                structures.countByPlanStructure(p.getName()));
+                structures.countByPlanStructure(p.getName()),
+                DroitsOffre.exclues(p).stream().map(Enum::name).toList());
     }
 
     // --- Structures

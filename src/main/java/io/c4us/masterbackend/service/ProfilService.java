@@ -3,10 +3,15 @@ package io.c4us.masterbackend.service;
 import io.c4us.masterbackend.DTOs.ProfilDto;
 import io.c4us.masterbackend.constant.Fonctionnalite;
 import io.c4us.masterbackend.domain.Profil;
+import io.c4us.masterbackend.domain.Structure;
+import io.c4us.masterbackend.domain.SubscriptionPlan;
 import io.c4us.masterbackend.exception.ConflictException;
 import io.c4us.masterbackend.exception.ResourceNotFoundException;
 import io.c4us.masterbackend.repo.AppUserRepo;
 import io.c4us.masterbackend.repo.ProfilRepo;
+import io.c4us.masterbackend.repo.StructureRepo;
+import io.c4us.masterbackend.repo.SubscriptionPlanRepo;
+import io.c4us.masterbackend.securite.DroitsOffre;
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.FonctionnaliteDto;
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.ProfilAdminDto;
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.ProfilRequest;
@@ -45,19 +50,57 @@ public class ProfilService {
 
     private final ProfilRepo profils;
     private final AppUserRepo utilisateurs;
+    private final SubscriptionPlanRepo plans;
+    private final StructureRepo structures;
 
-    public ProfilService(ProfilRepo profils, AppUserRepo utilisateurs) {
+    public ProfilService(ProfilRepo profils, AppUserRepo utilisateurs, SubscriptionPlanRepo plans, StructureRepo structures) {
         this.profils = profils;
         this.utilisateurs = utilisateurs;
+        this.plans = plans;
+        this.structures = structures;
     }
 
     // --- App (web et mobile)
 
-    /** Profils qu'on peut donner à un membre d'équipe : actifs, hors profil propriétaire. */
+    /**
+     * Profils qu'on peut donner à un membre d'équipe : actifs, hors profil propriétaire et, pour un business
+     * donné (identifiant ou code), seulement ceux dont l'offre du business inclut toutes les fonctionnalités.
+     */
     @Transactional(readOnly = true)
-    public List<ProfilDto> assignables() {
-        return profils.findAll().stream().filter(p -> p.isActif() && !p.isSysteme()).sorted(ORDRE)
+    public List<ProfilDto> assignables(String business) {
+        Optional<Structure> s = trouverBusiness(business);
+        return profils.findAll().stream().filter(p -> p.isActif() && !p.isSysteme())
+                .filter(p -> s.map(b -> horsOffre(p, b).isEmpty()).orElse(true)).sorted(ORDRE)
                 .map(p -> new ProfilDto(p.getNom(), p.getDescription(), droits(p))).toList();
+    }
+
+    /**
+     * Le profil {@code nom} peut être donné à un membre de ces business : l'offre de chacun doit inclure
+     * toutes ses fonctionnalités (le profil propriétaire, lui, n'est pas concerné).
+     * @throws IllegalArgumentException sinon
+     */
+    @Transactional(readOnly = true)
+    public void verifierOffre(String nom, Collection<Structure> business) {
+        Optional<Profil> p = nom == null ? Optional.empty() : profils.findByNomIgnoreCase(nom.trim());
+        if (p.isEmpty() || p.get().isSysteme()) return;
+        for (Structure s : business) {
+            if (s == null) continue;
+            List<Fonctionnalite> manque = horsOffre(p.get(), s);
+            if (!manque.isEmpty()) {
+                throw new IllegalArgumentException("Le profil « " + p.get().getNom() + " » donne " + libelles(manque)
+                        + ", que l'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
+                        + "de « " + s.getNomStructure() + " » n'inclut pas. Choisissez un autre profil.");
+            }
+        }
+    }
+
+    private List<Fonctionnalite> horsOffre(Profil p, Structure s) {
+        return DroitsOffre.horsOffre(DroitsOffre.exclues(s), p.getFonctionnalites());
+    }
+
+    private Optional<Structure> trouverBusiness(String business) {
+        if (business == null || business.isBlank()) return Optional.empty();
+        return structures.findById(business).or(() -> structures.findFirstByCodeStructure(business));
     }
 
     /** Fonctionnalités ouvertes au profil {@code nom} ; profil inconnu : aucune. */
@@ -102,7 +145,7 @@ public class ProfilService {
         p.setDescription(texte(req.description()));
         p.setActif(req.actif() == null || req.actif());
         p.setOrdre(req.ordre() != null ? req.ordre() : profils.findAll().stream().mapToInt(Profil::getOrdre).max().orElse(0) + 1);
-        p.setFonctionnalites(codes(req.fonctionnalites()));
+        appliquerDroits(p, req);
         return dto(profils.save(p));
     }
 
@@ -124,7 +167,8 @@ public class ProfilService {
                 p.setNom(nom);
             }
             if (req.actif() != null) p.setActif(req.actif());
-            if (req.fonctionnalites() != null) p.setFonctionnalites(codes(req.fonctionnalites()));
+            // L'offre se choisit avec les fonctionnalités (une simple activation ne la change pas)
+            if (req.fonctionnalites() != null) appliquerDroits(p, req);
         }
         p.setDescription(texte(req.description()));
         if (req.ordre() != null) p.setOrdre(req.ordre());
@@ -141,6 +185,55 @@ public class ProfilService {
                     + " utilisateur(s). Changez leur profil ou désactivez celui-ci.");
         }
         profils.delete(p);
+    }
+
+    /** Fonctionnalités et offre d'un profil : refusé si l'offre n'inclut pas une des fonctionnalités cochées. */
+    private void appliquerDroits(Profil p, ProfilRequest req) {
+        Set<String> codes = codes(req.fonctionnalites());
+        String offre = null;
+        if (req.offre() != null && !req.offre().isBlank()) {
+            SubscriptionPlan plan = plans.findByNameIgnoreCase(req.offre().trim())
+                    .orElseThrow(() -> new IllegalArgumentException("Offre inconnue : " + req.offre().trim()));
+            List<Fonctionnalite> manque = DroitsOffre.horsOffre(DroitsOffre.exclues(plan), codes);
+            if (!manque.isEmpty()) {
+                throw new IllegalArgumentException("L'offre " + plan.getName() + " n'inclut pas " + libelles(manque)
+                        + " : décochez " + (manque.size() > 1 ? "ces fonctionnalités" : "cette fonctionnalité")
+                        + " ou choisissez une autre offre.");
+            }
+            offre = plan.getName();
+        }
+        p.setFonctionnalites(codes);
+        p.setOffre(offre);
+    }
+
+    /**
+     * Après la modification d'une offre (renommée, option retirée) : les profils rattachés suivent son nom
+     * et perdent les fonctionnalités qu'elle n'inclut plus.
+     * @return nombre de profils qui ont perdu des fonctionnalités
+     */
+    @Transactional
+    public int suivreOffre(String ancienNom, SubscriptionPlan plan) {
+        Set<String> exclues = new HashSet<>(DroitsOffre.exclues(plan).stream().map(Enum::name).toList());
+        int n = 0;
+        for (Profil p : profils.findByOffre(ancienNom)) {
+            p.setOffre(plan.getName());
+            if (p.getFonctionnalites().removeIf(exclues::contains)) {
+                n++;
+                log.info("Profil « {} » : fonctionnalités retirées, non incluses dans l'offre {}", p.getNom(), plan.getName());
+            }
+            profils.save(p);
+        }
+        return n;
+    }
+
+    /** Profils rattachés à une offre. */
+    @Transactional(readOnly = true)
+    public long nombreSurOffre(String offre) {
+        return profils.countByOffre(offre);
+    }
+
+    private static String libelles(List<Fonctionnalite> fs) {
+        return fs.stream().map(f -> "« " + f.getLibelle() + " »").reduce((a, b) -> a + ", " + b).orElse("");
     }
 
     /** Donne les nouvelles fonctionnalités aux profils qui avaient l'ancienne, si aucun profil ne les a encore. */
@@ -298,7 +391,7 @@ public class ProfilService {
 
     private ProfilAdminDto dto(Profil p) {
         return new ProfilAdminDto(p.getId(), p.getNom(), p.getDescription(), p.isSysteme(), p.isActif(), p.getOrdre(),
-                droits(p), utilisateurs.countByUserProfileIgnoreCase(p.getNom()));
+                droits(p), utilisateurs.countByUserProfileIgnoreCase(p.getNom()), p.getOffre());
     }
 
     /** Codes connus, dans l'ordre du catalogue. */
