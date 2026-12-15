@@ -10,6 +10,5 @@ public interface SubscriptionPlanRepo extends JpaRepository<SubscriptionPlan, Lo
     Optional<SubscriptionPlan> findByName(String name);
 
     boolean existsByNameIgnoreCase(String name);
-    Optional<SubscriptionPlan> findByNameIgnoreCase(String name);
     
 }

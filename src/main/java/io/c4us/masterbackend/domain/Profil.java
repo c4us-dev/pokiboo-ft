@@ -38,13 +38,6 @@ public class Profil {
 
     private int ordre;
 
-    /**
-     * Offre (nom du plan) à laquelle le profil est destiné : on ne peut lui donner que des fonctionnalités
-     * que cette offre inclut. Vide : pas d'offre choisie (seuls les business dont l'offre couvre toutes
-     * ses fonctionnalités peuvent le donner à un membre).
-     */
-    private String offre;
-
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "profil_fonctionnalite", joinColumns = @JoinColumn(name = "profil_id"))
     @Column(name = "fonctionnalite", nullable = false)

@@ -77,8 +77,6 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
 
         // Vérification de la limite du quota d'utilisateurs
         checkUserQuotaForStructure(structureCible);
-        // Le profil ne peut pas donner ce que l'offre du business n'inclut pas
-        profilService.verifierOffre(user.getUserProfile(), List.of(structureCible));
     }
 
     // 3. Chiffrement et Token
@@ -122,7 +120,6 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
         Structure structure = structureRepo.findByCodeStructure(codeStructure.trim().toUpperCase())
                 .stream().findFirst()
                 .orElseThrow(() -> new RuntimeException("Structure introuvable"));
-        profilService.verifierOffre(user.getUserProfile(), List.of(structure));
 
         Optional<UserStructure> existingLink = userStructureRepo.findByUser_IdAndStructure_IdStructure(user.getId(), structure.getIdStructure());
 
@@ -210,10 +207,7 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         // Route sans authentification : un membre ne peut pas recevoir le profil propriétaire
         String profil = userDetails.getUserProfile();
         if (profil != null && !profil.equalsIgnoreCase(user.getUserProfile())) {
-            String nouveau = profilService.nomMembre(profil);
-            profilService.verifierOffre(nouveau, userStructureRepo.findByUser_Id(id).stream()
-                    .filter(us -> !us.isDeleted()).map(UserStructure::getStructure).toList());
-            user.setUserProfile(nouveau);
+            user.setUserProfile(profilService.nomMembre(profil));
         }
         return appUserRepo.save(user);
     }
