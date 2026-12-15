@@ -79,16 +79,6 @@ public class Acces {
 
     // ------------------------------------------------------------------ offre et abonnement
 
-    /** Fonctionnalités vendues selon l'offre (copiées de l'offre sur chaque business). */
-    public enum Option {
-        TABLEAU_DE_BORD("le tableau de bord"),
-        EQUIPE("la gestion de l'équipe"),
-        FIDELITE("la fidélité et la ristourne");
-
-        final String libelle;
-        Option(String libelle) { this.libelle = libelle; }
-    }
-
     public static final String ABONNEMENT_EXPIRE = "ABONNEMENT_EXPIRE";
     public static final String OFFRE_NON_INCLUSE = "OFFRE_NON_INCLUSE";
 
@@ -106,14 +96,6 @@ public class Acces {
         return finAcces(s).map(quand::isAfter).orElse(false);
     }
 
-    public static boolean inclut(Structure s, Option o) {
-        return switch (o) {
-            case TABLEAU_DE_BORD -> Boolean.TRUE.equals(s.getDashboard()) || Boolean.TRUE.equals(s.getDashboardWeb())
-                    || Boolean.TRUE.equals(s.getMiniDashboard());
-            case EQUIPE -> Boolean.TRUE.equals(s.getUserManagement());
-            case FIDELITE -> Boolean.TRUE.equals(s.getLoyaltyAccess());
-        };
-    }
 
     /**
      * Abonnement en cours (période de grâce comprise). Expiré, il ne reste que les catégories et les produits :
@@ -134,13 +116,37 @@ public class Acces {
         });
     }
 
-    /** Fonctionnalité incluse dans l'offre du business (et abonnement en cours). */
-    public void offre(String business, Option o) {
+    /**
+     * Règle d'une fonctionnalité vendue selon l'offre, pour l'appelant dans un business :
+     * <ol>
+     *   <li>membre du business, abonnement en cours ;</li>
+     *   <li>l'offre du business inclut au moins une des fonctionnalités (sinon OFFRE_NON_INCLUSE,
+     *       même si le profil l'a cochée) ;</li>
+     *   <li>parmi celles que l'offre inclut, le profil de l'appelant en a au moins une.</li>
+     * </ol>
+     * L'offre est vérifiée avec ou sans jeton (règle commerciale) ; le profil, avec jeton.
+     */
+    public void fonctionnalite(String business, Fonctionnalite... unDe) {
+        membre(business);
+        abonnement(business);
+        Fonctionnalite[] offertes = trouver(business)
+                .map(s -> Arrays.stream(unDe).filter(f -> DroitsOffre.inclut(s, f)).toArray(Fonctionnalite[]::new))
+                .orElse(unDe);
+        if (offertes.length == 0) {
+            Structure s = trouver(business).orElseThrow();
+            throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
+                    + "de ce business n'inclut pas « " + unDe[0].getLibelle() + " ».");
+        }
+        Appelant.id().ifPresent(moi -> exigerDroit(moi, offertes));
+    }
+
+    /** L'offre du business inclut cette fonctionnalité (et abonnement en cours), sans regarder le profil. */
+    public void offre(String business, Fonctionnalite f) {
         abonnement(business);
         trouver(business).ifPresent(s -> {
-            if (!inclut(s, o)) {
+            if (!DroitsOffre.inclut(s, f)) {
                 throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
-                        + "de ce business n'inclut pas " + o.libelle + ".");
+                        + "de ce business n'inclut pas « " + f.getLibelle() + " ».");
             }
         });
     }
