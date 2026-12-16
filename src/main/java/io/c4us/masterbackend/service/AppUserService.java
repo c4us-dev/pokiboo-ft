@@ -32,6 +32,60 @@ public class AppUserService {
     private final UserStructureRepo userStructureRepo;
     private final PasswordEncoder passwordEncoder;
     private final ProfilService profilService;
+    private final ProfilParBusiness parBusiness;
+
+    /** Résultat de l'ajout d'un membre : compte créé, ou compte existant (même numéro) rattaché au business. */
+    public record Ajout(AppUser user, boolean rattache) {}
+
+    /**
+     * Ajout d'une personne : inscription (sans business) ou membre d'un business. Un numéro qui a déjà un
+     * compte Pokiboo n'en crée pas un second : le compte est rattaché au business, avec le profil et le
+     * salaire choisis ; la personne garde son code PIN et se connecte comme d'habitude.
+     */
+    public Ajout creerOuRattacher(AppUser user, String codeStructureCible, String roleInitial) {
+        String tel = user.getUserPhone() == null ? null : user.getUserPhone().trim();
+        boolean membre = codeStructureCible != null && !codeStructureCible.isBlank();
+        if (membre && tel != null && !tel.isEmpty()) {
+            Optional<AppUser> existant = appUserRepo.findAllByUserPhone(tel).stream()
+                    .filter(u -> !Boolean.TRUE.equals(u.getDeleted())).findFirst();
+            if (existant.isPresent()) {
+                rattacher(existant.get(), codeStructureCible, roleInitial, user.getUserProfile(), user.getSalaireBase());
+                return new Ajout(existant.get(), true);
+            }
+        }
+        return new Ajout(createAppUser(user, codeStructureCible, roleInitial), false);
+    }
+
+    /** Business désigné par son code (comme avant) ou par son identifiant. */
+    private Structure business(String codeOuId) {
+        String code = codeOuId.trim();
+        return structureRepo.findByCodeStructure(code.toUpperCase()).stream().findFirst()
+                .or(() -> structureRepo.findById(code))
+                .orElseThrow(() -> new RuntimeException("Structure introuvable avec le code: " + code));
+    }
+
+    /** Rattache un compte existant au business, avec son profil et son salaire dans ce business. */
+    private void rattacher(AppUser user, String codeStructure, String role, String profil, Double salaireBase) {
+        Structure structure = business(codeStructure);
+        Optional<UserStructure> lien = userStructureRepo.findByUser_IdAndStructure_IdStructure(user.getId(), structure.getIdStructure());
+        if (lien.isPresent() && !lien.get().isDeleted()) {
+            throw new RuntimeException(lien.get().enVigueur()
+                    ? "Le numéro '" + user.getUserPhone() + "' fait déjà partie de l'équipe de ce business."
+                    : "Le numéro '" + user.getUserPhone() + "' fait déjà partie de l'équipe, mais il est désactivé : réactivez-le.");
+        }
+        checkUserQuotaForStructure(structure);
+        UserStructure l = lien.orElseGet(UserStructure::new);
+        l.setUser(user);
+        l.setStructure(structure);
+        l.setDeleted(false);
+        l.setActif(null);
+        l.setRoleInStructure(role != null ? role : "COLLABORATEUR");
+        l.setProfil(profilService.nomMembre(profil));
+        l.setSalaireBase(salaireBase == null ? null : salaire(salaireBase));
+        l.setUpdatedAt(LocalDateTime.now());
+        userStructureRepo.save(l);
+        log.info("Compte existant {} rattaché au business {} (profil {})", user.getId(), structure.getIdStructure(), l.getProfil());
+    }
 
     /**
      * Création d'un utilisateur et affectation à sa première structure
@@ -60,7 +114,10 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
         throw new RuntimeException("L'adresse email '" + user.getUserEmail() + "' est déjà utilisée.");
     }
     if (!isPhoneUnique(user.getUserPhone())) {
-        throw new RuntimeException("Le numéro de téléphone '" + user.getUserPhone() + "' est déjà utilisé.");
+        throw new RuntimeException(proprietaire
+                ? "Le numéro '" + user.getUserPhone() + "' a déjà un compte Pokiboo : connectez-vous avec votre code PIN, "
+                        + "puis créez votre business depuis l'application."
+                : "Le numéro de téléphone '" + user.getUserPhone() + "' est déjà utilisé.");
     }
 
     String clearPassword = user.getUserPassword();
@@ -71,9 +128,7 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
     if (!proprietaire) {
         String cleanCodeStruct = codeStructureCible.trim().toUpperCase();
         
-        structureCible = structureRepo.findByCodeStructure(cleanCodeStruct)
-                .stream().findFirst()
-                .orElseThrow(() -> new RuntimeException("Structure introuvable avec le code: " + cleanCodeStruct));
+        structureCible = business(codeStructureCible);
 
         // Vérification de la limite du quota d'utilisateurs
         checkUserQuotaForStructure(structureCible);
@@ -88,7 +143,7 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
         long globalAdminCount = appUserRepo.countByCodeUserStartingWith("ROOT_") + 1;
         user.setCodeUser(String.format("ROOT_%04d", globalAdminCount));
     } else {
-        String cleanCodeStruct = codeStructureCible.trim().toUpperCase();
+        String cleanCodeStruct = structureCible.getCodeStructure();
         long nextAgentSequence = userStructureRepo.countByStructure_CodeStructure(cleanCodeStruct) + 1;
         user.setCodeUser(String.format("%s_%03d", cleanCodeStruct, nextAgentSequence));
     }
@@ -102,6 +157,8 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
         link.setUser(savedUser);
         link.setStructure(structureCible);
         link.setRoleInStructure(roleInitial != null ? roleInitial : "COLLABORATEUR"); 
+        link.setProfil(savedUser.getUserProfile());
+        link.setSalaireBase(savedUser.getSalaireBase());
 
         userStructureRepo.save(link);
 
@@ -130,7 +187,9 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
                 checkUserQuotaForStructure(structure);
             }
             link.setDeleted(false);
+            link.setActif(null);
             link.setRoleInStructure(role); 
+            if (link.getProfil() == null) link.setProfil(user.getUserProfile());
             link.setUpdatedAt(LocalDateTime.now());
             userStructureRepo.save(link);
         } else {
@@ -141,6 +200,7 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
             newLink.setUser(user);
             newLink.setStructure(structure);
             newLink.setRoleInStructure(role); 
+            newLink.setProfil(profilService.nomMembre(user.getUserProfile()));
             userStructureRepo.save(newLink);
         }
     }
@@ -154,12 +214,44 @@ public AppUser createAppUser(AppUser user, String codeStructureCible, String rol
                 .map(UserStructure::getUser)
                 .collect(Collectors.toList());
     }
+/** Équipe d'un business : profil, salaire et état de chacun dans ce business. */
 public List<AppUserDTO> getAllUsersByStructure(String structureId) {
-    return userStructureRepo.findUsersByStructureId(structureId)
-            .stream()
-            .map(this::convertToDTO) // Conversion ici
+    return parBusiness.equipe(structureId).values().stream()
+            .map(this::convertToDTO)
             .collect(Collectors.toList());
 }
+
+    /** Active ou désactive la personne dans ces business seulement (ses autres business ne changent pas). */
+    public void activerDans(String id, java.util.Set<String> dans, boolean actif) {
+        AppUser user = getAppUser(id);
+        for (String b : dans) {
+            parBusiness.lien(id, b).filter(l -> !l.isDeleted()).ifPresent(l -> {
+                l.setActif(actif ? null : false);
+                l.setUpdatedAt(LocalDateTime.now());
+                userStructureRepo.save(l);
+            });
+        }
+        if (actif && !Boolean.TRUE.equals(user.getActive())) {
+            user.setActive(true); // compte désactivé avant le profil par business
+            appUserRepo.save(user);
+        }
+    }
+
+    /**
+     * Retire la personne de ces business. Le compte n'est supprimé que s'il ne lui reste aucun business
+     * (comme avant, quand un compte n'appartenait qu'à un business).
+     */
+    public void retirerDe(String id, java.util.Set<String> dans) {
+        for (String b : dans) {
+            parBusiness.lien(id, b).filter(l -> !l.isDeleted()).ifPresent(l -> {
+                l.setDeleted(true);
+                l.setUpdatedAt(LocalDateTime.now());
+                userStructureRepo.save(l);
+            });
+        }
+        boolean reste = userStructureRepo.findByUser_Id(id).stream().anyMatch(l -> !l.isDeleted());
+        if (!reste) deleteUser(id);
+    }
     // Retirer un utilisateur d'une structure
     public void removeUserFromStructure(String userId, String structureId) {
         UserStructure link = userStructureRepo.findByUser_IdAndStructure_IdStructure(userId, structureId)
@@ -193,11 +285,31 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         return appUserRepo.save(user);
     }
 
-    public AppUser updateUser(String id, AppUser userDetails) {
+    /**
+     * Modifie une personne. Nom et téléphone : sur le compte, seulement si {@code identite} (la personne
+     * elle-même, ou un gérant de tous ses business). Profil et salaire : dans les business {@code dans}.
+     */
+    public AppUser updateUser(String id, AppUser userDetails, java.util.Set<String> dans, boolean identite) {
         AppUser user = appUserRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
-        user.setUserName(userDetails.getUserName());
         String tel = userDetails.getUserPhone() == null ? null : userDetails.getUserPhone().trim();
+        boolean nomChange = userDetails.getUserName() != null && !userDetails.getUserName().equals(user.getUserName());
+        boolean telChange = tel != null && !tel.isEmpty() && !tel.equals(user.getUserPhone());
+        if (!identite && (nomChange || telChange)) {
+            throw new RuntimeException("Cette personne utilise aussi Pokiboo dans un autre business : "
+                    + "elle seule peut changer son nom ou son numéro, depuis « Mon profil ».");
+        }
+        String profilDemande = userDetails.getUserProfile();
+        for (String b : dans) {
+            parBusiness.lien(id, b).filter(l -> !l.isDeleted() && !ProfilParBusiness.proprietaire(l)).ifPresent(l -> {
+                if (userDetails.getSalaireBase() != null) l.setSalaireBase(salaire(userDetails.getSalaireBase()));
+                if (profilDemande != null && !profilDemande.isBlank()) l.setProfil(profilService.nomMembre(profilDemande));
+                l.setUpdatedAt(LocalDateTime.now());
+                userStructureRepo.save(l);
+            });
+        }
+        if (!identite) return user;
+        user.setUserName(userDetails.getUserName());
         if (tel != null && !tel.isEmpty() && !tel.equals(user.getUserPhone())
                 && appUserRepo.findAllByUserPhone(tel).stream().anyMatch(u -> !u.getId().equals(id))) {
             throw new RuntimeException("Le numéro de téléphone '" + tel + "' est déjà utilisé.");
@@ -245,6 +357,15 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
     public boolean isPhoneUnique(String phone) {
         if (phone == null || phone.trim().isEmpty()) return true;
         return !appUserRepo.existsByUserPhone(phone.trim());
+    }
+
+    /** Membre d'un business : profil, salaire et état dans ce business. */
+    public AppUserDTO convertToDTO(UserStructure lien) {
+        AppUserDTO d = convertToDTO(lien.getUser());
+        d.setUserProfile(parBusiness.profil(lien));
+        d.setSalaireBase(parBusiness.salaire(lien));
+        d.setActive(Boolean.TRUE.equals(lien.getUser().getActive()) && lien.enVigueur());
+        return d;
     }
 
     public AppUserDTO convertToDTO(AppUser user) {

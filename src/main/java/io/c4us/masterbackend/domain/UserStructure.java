@@ -34,6 +34,28 @@ public class UserStructure {
     @Column(name = "role_in_structure")
     private String roleInStructure;
 
+    /**
+     * Profil de la personne dans ce business (Vente, Gérant…) : une même personne peut avoir un profil
+     * différent dans chacun de ses business. Vide pour le propriétaire (rôle PROPRIETAIRE), qui a
+     * toujours le profil propriétaire, et pour les rattachements d'avant (on prend alors celui du compte).
+     */
+    @Column(name = "profil")
+    private String profil;
+
+    /** Salaire de base mensuel (FCFA) dans ce business. */
+    @Column(name = "salaire_base")
+    private Double salaireBase;
+
+    /** Désactivé dans ce business (sans toucher aux autres business de la personne). Vide : actif. */
+    @Column(name = "actif")
+    private Boolean actif;
+
+    /** Le rattachement est-il en vigueur : ni retiré, ni désactivé. */
+    @JsonIgnore
+    public boolean enVigueur() {
+        return !deleted && !Boolean.FALSE.equals(actif);
+    }
+
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;

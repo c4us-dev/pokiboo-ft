@@ -9,9 +9,16 @@ import org.springframework.stereotype.Component;
 public class ProfilBootstrap implements ApplicationRunner {
 
     private final ProfilService service;
+    private final ProfilParBusiness parBusiness;
 
-    public ProfilBootstrap(ProfilService service) { this.service = service; }
+    public ProfilBootstrap(ProfilService service, ProfilParBusiness parBusiness) {
+        this.service = service;
+        this.parBusiness = parBusiness;
+    }
 
     @Override
-    public void run(ApplicationArguments args) { service.initialiser(); }
+    public void run(ApplicationArguments args) {
+        service.initialiser();
+        parBusiness.reprendre();
+    }
 }

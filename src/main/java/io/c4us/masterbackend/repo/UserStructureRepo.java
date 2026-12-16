@@ -38,4 +38,21 @@ public interface UserStructureRepo extends JpaRepository<UserStructure, String> 
     /** Tous les rattachements actifs, utilisateurs chargés (vue super-admin, sans N+1). */
     @Query("SELECT us FROM UserStructure us JOIN FETCH us.user JOIN FETCH us.structure WHERE us.deleted = false")
     List<UserStructure> findAllActifsAvecUtilisateur();
+
+    // --- Profil dans le business
+
+    long countByProfilIgnoreCaseAndDeletedFalse(String profil);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update UserStructure us set us.profil = :nouveau where lower(us.profil) = lower(:ancien)")
+    int renommerProfil(@Param("ancien") String ancien, @Param("nouveau") String nouveau);
+
+    /** Rattachements d'avant le profil par business (hors propriétaire), utilisateurs chargés. */
+    @Query("SELECT us FROM UserStructure us JOIN FETCH us.user WHERE us.profil IS NULL "
+            + "AND (us.roleInStructure IS NULL OR upper(us.roleInStructure) <> 'PROPRIETAIRE')")
+    List<UserStructure> sansProfil();
+
+    /** Rattachements en cours d'un business, utilisateurs chargés. */
+    @Query("SELECT us FROM UserStructure us JOIN FETCH us.user WHERE us.structure.idStructure = :structId AND us.deleted = false")
+    List<UserStructure> duBusiness(@Param("structId") String structId);
 }

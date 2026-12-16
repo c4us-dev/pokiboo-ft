@@ -31,8 +31,8 @@ public class CommandRessource {
     private final io.c4us.masterbackend.securite.Acces acces;
 
     /** Sans le droit « Voir les ventes de toute l'équipe » : seulement ses propres ventes. */
-    private List<Command> visibles(List<Command> commandes) {
-        if (acces.peut(VENTES_HISTORIQUE)) return commandes;
+    private List<Command> visibles(String business, List<Command> commandes) {
+        if (acces.peutDans(business, VENTES_HISTORIQUE)) return commandes;
         String moi = io.c4us.masterbackend.securite.Appelant.id().orElse("");
         return commandes.stream().filter(c -> moi.equals(c.getUserId())).toList();
     }
@@ -48,7 +48,7 @@ public class CommandRessource {
 
         acces.membre(codeStructure);
         acces.abonnement(codeStructure);
-        return ResponseEntity.ok(visibles(commandService.getCommandsUpdates(codeStructure, lastSync)));
+        return ResponseEntity.ok(visibles(codeStructure, commandService.getCommandsUpdates(codeStructure, lastSync)));
     }
 
     // POST : Créer une nouvelle commande (ID généré par Flutter)
@@ -101,7 +101,7 @@ public class CommandRessource {
     public List<Command> getCommandsByStructure(@PathVariable String codeStructure) {
         acces.membre(codeStructure);
         acces.abonnement(codeStructure);
-        return visibles(commandService.findCommandsByStructure(codeStructure));
+        return visibles(codeStructure, commandService.findCommandsByStructure(codeStructure));
     }
 
     @GetMapping("/dashboard/summary")

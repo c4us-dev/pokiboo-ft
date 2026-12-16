@@ -50,6 +50,7 @@ public class PaieService {
     private final AppUserRepo utilisateurs;
     private final DepenseRepo depenses;
     private final ProfilService profils;
+    private final ProfilParBusiness parBusiness;
 
     // --- Consultation
 
@@ -71,7 +72,7 @@ public class PaieService {
         utilisateurs.findAllById(concat(equipe.keySet(), verses.keySet())).forEach(u -> users.put(u.getId(), u));
         for (String userId : concat(equipe.keySet(), verses.keySet())) {
             AppUser u = users.get(userId);
-            if (u != null && ProfilService.PROPRIETAIRE.equalsIgnoreCase(String.valueOf(u.getUserProfile()))) continue;
+            if (calcul.proprietaire(userId, u)) continue;
             lignes.add(calcul.ligne(userId, u, equipe.get(userId), verses.getOrDefault(userId, List.of()), m));
         }
         lignes.sort(Comparator.comparingDouble(LignePaie::reste).reversed()
@@ -94,7 +95,7 @@ public class PaieService {
 
     @Transactional
     public Paiement payer(String structureId, PaiementRequest req) {
-        AppUser payeur = exigerDroit(req.payeParId());
+        AppUser payeur = exigerDroit(req.payeParId(), structureId);
         if (req.userId() == null || req.userId().isBlank()) throw new IllegalArgumentException("Choisissez l'employé à payer.");
         YearMonth m = verifierMois(lireMois(req.mois()));
         double montant = req.montant() == null ? 0 : req.montant();
@@ -138,8 +139,8 @@ public class PaieService {
     /** Annule un paiement saisi par erreur (et sa dépense). */
     @Transactional
     public void annuler(String paiementId, String userId) {
-        exigerDroit(userId);
         PaiementSalaire p = paiements.findById(paiementId).orElseThrow(() -> new EntityNotFoundException("Paiement introuvable."));
+        exigerDroit(userId, p.getStructureId());
         if (p.getDepenseId() != null) depenses.deleteById(p.getDepenseId());
         paiements.delete(p);
     }
@@ -151,7 +152,26 @@ public class PaieService {
         private final String structureId;
         private final Map<YearMonth, Map<String, RistourneVendeur>> parMois = new HashMap<>();
 
-        Calcul(String structureId) { this.structureId = structureId; }
+        /** Rattachements de l'équipe : profil et salaire de chacun dans ce business. */
+        private final Map<String, io.c4us.masterbackend.domain.UserStructure> liens;
+
+        Calcul(String structureId) {
+            this.structureId = structureId;
+            this.liens = parBusiness.equipe(structureId);
+        }
+
+        boolean proprietaire(String userId, AppUser u) {
+            io.c4us.masterbackend.domain.UserStructure l = liens.get(userId);
+            String profil = l != null ? parBusiness.profil(l) : u != null ? u.getUserProfile() : null;
+            return ProfilService.PROPRIETAIRE.equalsIgnoreCase(String.valueOf(profil));
+        }
+
+        /** Salaire du mois : celui gardé au dernier paiement pour un mois passé, sinon le salaire actuel dans ce business. */
+        Double salaire(String userId, List<PaiementSalaire> verses, YearMonth m) {
+            if (m.isBefore(YearMonth.now()) && !verses.isEmpty()) return verses.get(verses.size() - 1).getSalaireBase();
+            io.c4us.masterbackend.domain.UserStructure l = liens.get(userId);
+            return l != null ? parBusiness.salaire(l) : null;
+        }
 
         Map<String, RistourneVendeur> ristournes(YearMonth m) {
             return parMois.computeIfAbsent(m, x -> {
@@ -163,7 +183,7 @@ public class PaieService {
         }
 
         LignePaie ligne(String userId, AppUser u, RistourneVendeur r, List<PaiementSalaire> verses, YearMonth m) {
-            Double salaire = salaire(u, verses, m);
+            Double salaire = salaire(userId, verses, m);
             double ristourne = r == null ? 0 : r.ristourne();
             double retenue = tropPercu(userId, u, m.minusMonths(1), REPORT_MAX_MOIS);
             double du = arrondi(Math.max(0, valeur(salaire) + ristourne - retenue));
@@ -172,7 +192,9 @@ public class PaieService {
             double reste = Math.max(0, ecart), trop = Math.max(0, -ecart);
             String statut = du <= 0 && verse == 0 ? RIEN : reste <= 0.01 ? PAYE : verse > 0 ? PARTIEL : A_PAYER;
             String nom = u != null ? u.getUserName() : r != null ? r.userName() : verses.isEmpty() ? userId : verses.get(0).getUserName();
-            return new LignePaie(userId, nom, u != null ? u.getUserProfile() : null, u != null ? u.getUserPhoto() : null,
+            io.c4us.masterbackend.domain.UserStructure l = liens.get(userId);
+            String profil = l != null ? parBusiness.profil(l) : u != null ? u.getUserProfile() : null;
+            return new LignePaie(userId, nom, profil, u != null ? u.getUserPhoto() : null,
                     r == null ? 0 : r.nombreVentes(), r == null ? 0 : r.montantVentes(), salaire, ristourne, retenue, du,
                     verse, reste, trop, statut, verses.stream().map(PaieService::dto).toList());
         }
@@ -186,21 +208,16 @@ public class PaieService {
             double report = tropPercu(userId, u, m.minusMonths(1), profondeur - 1);
             if (verses.isEmpty() && report == 0) return 0;
             RistourneVendeur r = ristournes(m).get(userId);
-            double du = valeur(salaire(u, verses, m)) + (r == null ? 0 : r.ristourne()) - report;
+            double du = valeur(salaire(userId, verses, m)) + (r == null ? 0 : r.ristourne()) - report;
             double verse = verses.stream().mapToDouble(p -> valeur(p.getMontant())).sum();
             return arrondi(Math.max(0, verse - du));
         }
     }
 
-    /** Salaire du mois : celui gardé au dernier paiement pour un mois passé, sinon le salaire actuel. */
-    private static Double salaire(AppUser u, List<PaiementSalaire> verses, YearMonth m) {
-        if (m.isBefore(YearMonth.now()) && !verses.isEmpty()) return verses.get(verses.size() - 1).getSalaireBase();
-        return u != null ? u.getSalaireBase() : null;
-    }
-
-    private AppUser exigerDroit(String userId) {
+    /** Droit « Payer les salaires » dans ce business. */
+    private AppUser exigerDroit(String userId, String structureId) {
         AppUser u = userId == null ? null : utilisateurs.findById(userId).orElse(null);
-        if (u == null || !profils.droitsDe(u.getUserProfile()).fonctionnalites().contains(Fonctionnalite.PAIE.name())) {
+        if (u == null || !parBusiness.peut(userId, structureId, Fonctionnalite.PAIE)) {
             throw new IllegalArgumentException("Votre profil ne permet pas de payer les salaires.");
         }
         return u;

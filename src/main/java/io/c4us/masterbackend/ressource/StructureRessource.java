@@ -89,6 +89,7 @@ public class StructureRessource {
         return ResponseEntity.ok().body(structureService.uploadPhoto(id, file));
     }
 
+    /** Business de la personne (où elle est active), avec son profil et ses fonctionnalités dans chacun. */
     @GetMapping("/user/{userId}")
     public ResponseEntity<List<Structure>> getByUser(@PathVariable String userId) {
         io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(userId);

@@ -33,9 +33,10 @@ public class FideliteRessource {
 
     /** Mois de l'utilisateur connecté : ventes, ristourne, salaire de base et total (menu « Mon profil »). */
     @GetMapping("/vendeur/{userId}")
-    public MonMois monMois(@PathVariable String userId, @RequestParam(required = false) String mois) {
+    public MonMois monMois(@PathVariable String userId, @RequestParam(required = false) String mois,
+                           @RequestParam(required = false) String business) {
         acces.soiMemeOu(userId, PAIE, TABLEAU_BORD);
-        return service.monMois(userId, mois == null || mois.isBlank() ? null : YearMonth.parse(mois));
+        return service.monMois(userId, mois == null || mois.isBlank() ? null : YearMonth.parse(mois), business);
     }
 
     @GetMapping("/{structureId}")

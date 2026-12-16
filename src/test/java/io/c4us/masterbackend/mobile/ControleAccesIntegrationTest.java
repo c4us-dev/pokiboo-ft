@@ -233,6 +233,67 @@ class ControleAccesIntegrationTest {
     }
 
     @Test
+    void unMemeNumeroRejointPlusieursBusinessAvecUnProfilDansChacun() throws Exception {
+        // Le propriétaire de B ajoute le numéro de la vendeuse de A, comme Gérante payée 50 000 F
+        String ajout = "{\"userName\":\"Autre nom\",\"userPhone\":\"" + vendeuseA.getUserPhone()
+                + "\",\"userPassword\":\"1357\",\"userProfile\":\"Gérant\",\"salaireBase\":50000}";
+        JsonNode r = lire(avec(post("/user").param("codeStructure", b.getIdStructure()), jProprioB)
+                .contentType(MediaType.APPLICATION_JSON).content(ajout));
+        assertThat(r.get("rattache").asBoolean()).isTrue();
+        assertThat(r.get("id").asText()).isEqualTo(vendeuseA.getId());
+        assertThat(users.findAllByUserPhone(vendeuseA.getUserPhone())).hasSize(1);
+        // Une seconde fois : déjà dans l'équipe
+        mvc.perform(avec(post("/user").param("codeStructure", b.getIdStructure()), jProprioB)
+                .contentType(MediaType.APPLICATION_JSON).content(ajout)).andExpect(status().isBadRequest());
+
+        // Même PIN qu'avant ; à la connexion, un profil par business
+        JsonNode connexion = lire(post("/user/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"identifier\":\"" + vendeuseA.getUserPhone() + "\",\"password\":\"2468\"}"));
+        java.util.Map<String, String> profilPar = new java.util.HashMap<>();
+        connexion.get("structures").forEach(s -> profilPar.put(s.get("idStructure").asText(), s.get("monProfil").asText()));
+        assertThat(profilPar).containsEntry(a.getIdStructure(), vendeur.getNom()).containsEntry(b.getIdStructure(), "Gérant");
+        String j = connexion.get("token").asText();
+        JsonNode liste = lire(avec(get("/structure/user/" + vendeuseA.getId()), j));
+        assertThat(liste).hasSize(2);
+
+        // Gérante dans B (elle gère l'équipe), vendeuse dans A (non)
+        mvc.perform(avec(get("/user/users/" + b.getIdStructure()), j)).andExpect(status().isOk());
+        mvc.perform(avec(get("/user/users/" + a.getIdStructure()), j)).andExpect(status().isForbidden());
+        JsonNode equipeB = lire(avec(get("/user/users/" + b.getIdStructure()), jProprioB));
+        JsonNode elleDansB = java.util.stream.StreamSupport.stream(equipeB.spliterator(), false)
+                .filter(m -> m.get("id").asText().equals(vendeuseA.getId())).findFirst().orElseThrow();
+        assertThat(elleDansB.get("userProfile").asText()).isEqualTo("Gérant");
+        assertThat(elleDansB.get("salaireBase").asDouble()).isEqualTo(50000.0);
+        JsonNode equipeA = lire(avec(get("/user/users/" + a.getIdStructure()), jProprioA));
+        JsonNode elleDansA = java.util.stream.StreamSupport.stream(equipeA.spliterator(), false)
+                .filter(m -> m.get("id").asText().equals(vendeuseA.getId())).findFirst().orElseThrow();
+        assertThat(elleDansA.get("userProfile").asText()).isEqualTo(vendeur.getNom());
+
+        // B change son salaire chez lui seulement, mais pas son nom (elle est aussi dans A)
+        mvc.perform(avec(put("/user/update/" + vendeuseA.getId()).param("business", b.getIdStructure()), jProprioB)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"userName\":\"" + vendeuseA.getUserName()
+                        + "\",\"userPhone\":\"" + vendeuseA.getUserPhone() + "\",\"salaireBase\":55000}"))
+                .andExpect(status().isOk());
+        assertThat(membres.findByUser_IdAndStructure_IdStructure(vendeuseA.getId(), b.getIdStructure()).orElseThrow()
+                .getSalaireBase()).isEqualTo(55000.0);
+        mvc.perform(avec(put("/user/update/" + vendeuseA.getId()).param("business", b.getIdStructure()), jProprioB)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"userName\":\"Renommée\",\"userPhone\":\""
+                        + vendeuseA.getUserPhone() + "\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(users.findById(vendeuseA.getId()).orElseThrow().getUserName()).isEqualTo(vendeuseA.getUserName());
+
+        // B la désactive chez lui : elle garde A
+        mvc.perform(avec(patch("/user/disable/" + vendeuseA.getId()).param("business", b.getIdStructure()), jProprioB))
+                .andExpect(status().isNoContent());
+        mvc.perform(avec(get("/product/structure/" + b.getIdStructure()), j)).andExpect(status().isForbidden());
+        mvc.perform(avec(get("/product/structure/" + a.getIdStructure()), j)).andExpect(status().isOk());
+        assertThat(lire(avec(get("/structure/user/" + vendeuseA.getId()), j))).hasSize(1);
+        // B ne peut rien sur elle dans A
+        mvc.perform(avec(patch("/user/disable/" + vendeuseA.getId()).param("business", a.getIdStructure()), jProprioB))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void unClientChercheParNumeroResteDansSesBusiness() throws Exception {
         Customer c = new Customer();
         c.setId("CUS-" + UUID.randomUUID());
