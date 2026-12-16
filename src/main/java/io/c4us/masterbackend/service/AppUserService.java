@@ -403,10 +403,7 @@ private void checkUserQuotaForStructure(Structure structure) {
         long currentCount = userStructureRepo.countByStructure_CodeStructureAndDeletedFalse(structure.getCodeStructure());
 
         if (currentCount >= maxAllowed) {
-            throw new QuotaExceededException(
-                String.format("Quota d'utilisateurs atteint pour la structure %s. Nombre actuel : %d, Limite autorisée : %d",
-                    structure.getCodeStructure(), currentCount, maxAllowed)
-            );
+            throw new QuotaExceededException(Limites.utilisateurs(structure, currentCount, maxAllowed));
         }
     }
 }

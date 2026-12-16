@@ -119,7 +119,7 @@ class ControleAccesIntegrationTest {
                 .content("{\"productId\":\"" + p.getId() + "\",\"deductQuantity\":-5}")).andExpect(status().isForbidden());
         // Membre de A mais sans le droit Gérer le catalogue
         mvc.perform(avec(delete("/product/" + p.getId()), jVendeuseA)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Votre profil n'a pas le droit « Gérer le catalogue »."));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Votre profil ne donne pas accès à « Gérer le catalogue »")));
         mvc.perform(avec(get("/product/" + p.getId()), jVendeuseA)).andExpect(status().isOk());
         assertThat(produits.findById(p.getId()).orElseThrow().isDeleted()).isFalse();
     }
@@ -291,6 +291,23 @@ class ControleAccesIntegrationTest {
         // B ne peut rien sur elle dans A
         mvc.perform(avec(patch("/user/disable/" + vendeuseA.getId()).param("business", a.getIdStructure()), jProprioB))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void laLimiteDEquipeDitCeQuiBloqueEtQuoiFaire() throws Exception {
+        a.setNombreUsers(2); // déjà 2 personnes dans A (propriétaire et vendeuse)
+        a.setPlanStructure("BASE");
+        structures.save(a);
+        mvc.perform(avec(post("/user").param("codeStructure", a.getIdStructure()), jProprioA).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userName\":\"Moussa\",\"userPhone\":\"5" + String.valueOf(System.nanoTime()).substring(7)
+                                + "\",\"userPassword\":\"1357\",\"userProfile\":\"Vente\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("QUOTA_EXCEEDED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("Votre offre BASE permet 2 personnes"),
+                        org.hamcrest.Matchers.containsString("en compte déjà 2"),
+                        org.hamcrest.Matchers.containsString("retirez d'abord un membre"),
+                        org.hamcrest.Matchers.containsString("+226 61 61 61 34"))));
     }
 
     @Test

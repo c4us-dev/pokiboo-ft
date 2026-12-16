@@ -120,7 +120,7 @@ public class Acces {
             if (expire(s, quand)) {
                 throw new ForbiddenException(ABONNEMENT_EXPIRE, "L'abonnement de « " + s.getNomStructure()
                         + " » a expiré : seuls les catégories et les produits restent accessibles. "
-                        + "Contactez Pokiboo pour le renouveler.");
+                        + "Pour le renouveler, " + io.c4us.masterbackend.service.Limites.CONTACT + ".");
             }
         });
     }
@@ -143,8 +143,7 @@ public class Acces {
                 .orElse(unDe);
         if (offertes.length == 0) {
             Structure s = trouver(business).orElseThrow();
-            throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
-                    + "de ce business n'inclut pas « " + unDe[0].getLibelle() + " ».");
+            throw new ForbiddenException(OFFRE_NON_INCLUSE, horsOffre(s, unDe[0]));
         }
         Appelant.id().ifPresent(moi -> exigerDroit(moi, business, offertes));
     }
@@ -154,8 +153,7 @@ public class Acces {
         abonnement(business);
         trouver(business).ifPresent(s -> {
             if (!DroitsOffre.inclut(s, f)) {
-                throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
-                        + "de ce business n'inclut pas « " + f.getLibelle() + " ».");
+                throw new ForbiddenException(OFFRE_NON_INCLUSE, horsOffre(s, f));
             }
         });
     }
@@ -304,7 +302,14 @@ public class Acces {
     }
 
     private static ForbiddenException refus(Fonctionnalite... unDe) {
-        return new ForbiddenException("Votre profil n'a pas le droit « " + unDe[0].getLibelle() + " ».");
+        return new ForbiddenException("Votre profil ne donne pas accès à « " + unDe[0].getLibelle()
+                + " » dans ce business. Demandez à la personne qui gère l'équipe de vous donner ce droit.");
+    }
+
+    private static String horsOffre(Structure s, Fonctionnalite f) {
+        String plan = s.getPlanStructure() == null || s.getPlanStructure().isBlank() ? "" : s.getPlanStructure() + " ";
+        return "L'offre " + plan + "de « " + s.getNomStructure() + " » n'inclut pas « " + f.getLibelle()
+                + " ». Pour l'ajouter, passez à une offre supérieure : " + io.c4us.masterbackend.service.Limites.CONTACT + ".";
     }
 
     private Set<String> droitsDuCompte(String moi) {

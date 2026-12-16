@@ -37,6 +37,7 @@ public class ProductService {
 
     private final ProductRepo productRepo;
     private final StructureRepo structureRepo;
+    private final io.c4us.masterbackend.repo.CategoryRepo categoryRepo;
 
     // --- LOGIQUE DE SYNCHRONISATION (OFFLINE) ---
 
@@ -109,9 +110,9 @@ public class ProductService {
             if (currentCount >= maxAllowed) {
                 log.warn("Quota de produits atteint pour la structure {} dans la catégorie {}. Nombre actuel : {}, Limite autorisée : {}",
                         codeStructure, categoryId, currentCount, maxAllowed);
-                throw new IllegalStateException(
-                        "Limite atteinte : Votre abonnement vous autorise un maximum de " + maxAllowed
-                                + " produit(s) par catégorie.");
+                String categorie = categoryId == null ? null
+                        : categoryRepo.findById(categoryId).map(io.c4us.masterbackend.domain.Category::getNameCat).orElse(null);
+                throw new IllegalStateException(Limites.produits(structure, categorie, currentCount, maxAllowed));
             }
         }
 

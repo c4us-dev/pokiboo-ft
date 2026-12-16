@@ -68,9 +68,7 @@ public class CategoryService {
             if (currentCount >= maxAllowed) {
                 log.warn("Quota atteint pour la structure {}. Nombre actuel : {}, Limite autorisée : {}",
                         codeStructure, currentCount, maxAllowed);
-                throw new IllegalStateException(
-                        "Limite atteinte : Votre abonnement vous autorise un maximum de " + maxAllowed
-                                + " catégorie(s).");
+                throw new IllegalStateException(Limites.categories(structure, currentCount, maxAllowed));
             }
         }
 
