@@ -301,7 +301,7 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         }
         String profilDemande = userDetails.getUserProfile();
         for (String b : dans) {
-            parBusiness.lien(id, b).filter(l -> !l.isDeleted() && !ProfilParBusiness.proprietaire(l)).ifPresent(l -> {
+            parBusiness.lien(id, b).filter(l -> !l.isDeleted() && !profilService.estProprietaire(parBusiness.profil(l))).ifPresent(l -> {
                 if (userDetails.getSalaireBase() != null) l.setSalaireBase(salaire(userDetails.getSalaireBase()));
                 if (profilDemande != null && !profilDemande.isBlank()) l.setProfil(profilService.nomMembre(profilDemande));
                 l.setUpdatedAt(LocalDateTime.now());

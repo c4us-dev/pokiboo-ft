@@ -22,17 +22,15 @@ import java.util.Set;
  * être Gérant dans un business et Vente dans un autre : le profil est porté par le rattachement.
  *
  * <ul>
- *   <li>propriétaire du business (rôle PROPRIETAIRE) : profil propriétaire ;</li>
- *   <li>sinon le profil du rattachement ;</li>
- *   <li>rattachement d'avant (sans profil) : le profil du compte.</li>
+ *   <li>le profil du rattachement ;</li>
+ *   <li>rattachement sans profil (celui du créateur du business, rattachements d'avant) : le profil du compte,
+ *       comme avant. Le rôle PROPRIETAIRE ne donne aucun droit à lui seul : seul le profil compte.</li>
  * </ul>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProfilParBusiness {
-
-    public static final String ROLE_PROPRIETAIRE = "PROPRIETAIRE";
 
     private final UserStructureRepo rattachements;
     private final StructureRepo structures;
@@ -57,22 +55,17 @@ public class ProfilParBusiness {
         return lien(userId, business).filter(UserStructure::enVigueur);
     }
 
-    public static boolean proprietaire(UserStructure lien) {
-        return lien != null && ROLE_PROPRIETAIRE.equalsIgnoreCase(String.valueOf(lien.getRoleInStructure()));
-    }
-
     /** Profil de la personne dans ce rattachement. */
     public String profil(UserStructure lien) {
         if (lien == null) return null;
-        if (proprietaire(lien)) return ProfilService.PROPRIETAIRE;
         if (lien.getProfil() != null && !lien.getProfil().isBlank()) return lien.getProfil();
         AppUser u = lien.getUser();
         return u == null ? null : u.getUserProfile();
     }
 
-    /** Salaire de base dans ce rattachement (le propriétaire n'en a pas). */
+    /** Salaire de base dans ce rattachement ; sans profil propre : celui du compte. */
     public Double salaire(UserStructure lien) {
-        if (lien == null || proprietaire(lien)) return null;
+        if (lien == null) return null;
         if (lien.getSalaireBase() != null || lien.getProfil() != null) return lien.getSalaireBase();
         AppUser u = lien.getUser();
         return u == null ? null : u.getSalaireBase();
@@ -112,9 +105,9 @@ public class ProfilParBusiness {
     }
 
     public boolean estProprietaire(String userId, String business) {
-        // rôle PROPRIETAIRE, ou rattachement d'avant dont le profil est celui du propriétaire
+        // profil du propriétaire (profil système) dans ce business
         return lien(userId, business).filter(l -> !l.isDeleted())
-                .map(l -> proprietaire(l) || profils.estProprietaire(profil(l))).orElse(false);
+                .map(l -> profils.estProprietaire(profil(l))).orElse(false);
     }
 
     /** Compte rattaché à aucun business (comptes d'avant les business) : son profil et son salaire de compte valent. */

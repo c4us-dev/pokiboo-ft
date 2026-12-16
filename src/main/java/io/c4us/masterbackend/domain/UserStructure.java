@@ -36,8 +36,8 @@ public class UserStructure {
 
     /**
      * Profil de la personne dans ce business (Vente, Gérant…) : une même personne peut avoir un profil
-     * différent dans chacun de ses business. Vide pour le propriétaire (rôle PROPRIETAIRE), qui a
-     * toujours le profil propriétaire, et pour les rattachements d'avant (on prend alors celui du compte).
+     * différent dans chacun de ses business. Vide pour le créateur du business (rôle PROPRIETAIRE) et les
+     * rattachements d'avant : on prend alors le profil du compte, comme avant.
      */
     @Column(name = "profil")
     private String profil;
