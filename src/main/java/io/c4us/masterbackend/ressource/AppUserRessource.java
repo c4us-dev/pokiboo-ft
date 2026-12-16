@@ -138,6 +138,9 @@ public class AppUserRessource {
             }
             return ResponseEntity.created(URI.create("/user/" + createdUser.getId()))
                     .body(createdUser);
+        } catch (io.c4us.masterbackend.exception.QuotaExceededException e) {
+            log.warn("Création d'utilisateur refusée : {}", e.getMessage());
+            return ResponseEntity.badRequest().body(Map.of("code", "QUOTA_EXCEEDED", "message", String.valueOf(e.getMessage())));
         } catch (Exception e) {
             log.warn("Création d'utilisateur refusée : {}", e.getMessage());
             return ResponseEntity.badRequest().body(Map.of("message", String.valueOf(e.getMessage())));

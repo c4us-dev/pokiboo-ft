@@ -105,8 +105,7 @@ public class StructureService {
                             && us.getStructure() != null && !us.getStructure().isDeleted())
                     .count();
             if (possedes >= maxBusiness) {
-                throw new IllegalStateException("Limite atteinte : l'offre " + plan.getName() + " permet " + maxBusiness
-                        + " business au maximum. Contactez Pokiboo pour passer à une offre supérieure.");
+                throw new IllegalStateException(Limites.business(plan.getName(), possedes, maxBusiness));
             }
         }
 
