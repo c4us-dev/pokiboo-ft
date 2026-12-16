@@ -62,6 +62,7 @@ public class TableauDeBordService {
     private final UserStructureRepo membres;
     private final AppUserRepo utilisateurs;
     private final PaieService paie;
+    private final ProfilParBusiness parBusiness;
 
     @Transactional(readOnly = true)
     public TableauDeBord calculer(String structureId, LocalDate du, LocalDate au) {
@@ -155,7 +156,8 @@ public class TableauDeBordService {
 
     private List<Membre> equipe(String structureId, List<Command> ventes, Map<String, LignePaie> paieParEmploye) {
         Map<String, AppUser> users = new LinkedHashMap<>();
-        membres.findUsersByStructureId(structureId).stream().filter(Objects::nonNull)
+        Map<String, io.c4us.masterbackend.domain.UserStructure> liens = parBusiness.equipe(structureId);
+        liens.values().stream().map(io.c4us.masterbackend.domain.UserStructure::getUser).filter(Objects::nonNull)
                 .filter(u -> !Boolean.TRUE.equals(u.getDeleted())).forEach(u -> users.put(u.getId(), u));
         ventes.stream().map(Command::getUserId).filter(Objects::nonNull).filter(id -> !users.containsKey(id)).distinct()
                 .forEach(id -> utilisateurs.findById(id).ifPresent(u -> users.put(id, u)));
@@ -169,12 +171,13 @@ public class TableauDeBordService {
                     .mapToDouble(c -> valeur(c.getTotalAmount())).sum();
             List<Command> sesNonReglees = enAttente.stream().filter(c -> id.equals(c.getUserId())).toList();
             LignePaie lp = paieParEmploye.get(id);
-            r.add(new Membre(id, u.getUserName(), u.getUserProfile(), siennes.size(),
+            io.c4us.masterbackend.domain.UserStructure lien = liens.get(id);
+            r.add(new Membre(id, u.getUserName(), lien != null ? parBusiness.profil(lien) : u.getUserProfile(), siennes.size(),
                     arrondi(somme(siennes, c -> valeur(c.getTotalAmount()) + valeur(c.getTotalCredit()))),
                     arrondi(somme(siennes, c -> valeur(c.getRistourne()))), arrondi(encaisse),
                     siennes.stream().filter(c -> Boolean.TRUE.equals(c.getValideParQr())).count(),
                     sesNonReglees.size(), arrondi(somme(sesNonReglees, c -> valeur(c.getTotalCredit()))),
-                    u.getSalaireBase(), lp == null ? 0 : lp.totalDu(), lp == null ? 0 : lp.verse(), lp == null ? 0 : lp.reste()));
+                    lien != null ? parBusiness.salaire(lien) : null, lp == null ? 0 : lp.totalDu(), lp == null ? 0 : lp.verse(), lp == null ? 0 : lp.reste()));
         }
         r.sort(Comparator.comparingDouble(Membre::montantVentes).reversed()
                 .thenComparing(Membre::userName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));

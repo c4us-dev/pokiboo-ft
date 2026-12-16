@@ -38,6 +38,7 @@ public class Acces {
     private final UserStructureRepo rattachements;
     private final StructureRepo structures;
     private final ProfilService profils;
+    private final io.c4us.masterbackend.service.ProfilParBusiness parBusiness;
     private final ProductRepo produits;
     private final CategoryRepo categories;
     private final CommandRepo commandes;
@@ -58,13 +59,21 @@ public class Acces {
     public void droit(String business, Fonctionnalite... unDe) {
         Appelant.id().ifPresent(moi -> {
             exigerMembre(moi, business);
-            exigerDroit(moi, unDe);
+            exigerDroit(moi, business, unDe);
         });
     }
 
-    /** L'appelant a ce droit (sans jeton : oui, comportement d'avant). */
+    /**
+     * L'appelant a ce droit par le profil de son compte (sans jeton : oui, comportement d'avant). Pour une
+     * action hors de tout business (créer un business) ; dans un business, voir {@link #peutDans}.
+     */
     public boolean peut(Fonctionnalite f) {
-        return Appelant.id().map(moi -> droitsDe(moi).contains(f.name())).orElse(true);
+        return Appelant.id().map(moi -> droitsDuCompte(moi).contains(f.name())).orElse(true);
+    }
+
+    /** L'appelant a ce droit dans ce business, par son profil dans le business (sans jeton : oui). */
+    public boolean peutDans(String business, Fonctionnalite f) {
+        return Appelant.id().map(moi -> parBusiness.peut(moi, business, f)).orElse(true);
     }
 
     /** Route sans usage légitime pour une application (liste de toutes les données, route retirée). */
@@ -137,7 +146,7 @@ public class Acces {
             throw new ForbiddenException(OFFRE_NON_INCLUSE, "L'offre " + (s.getPlanStructure() == null ? "" : s.getPlanStructure() + " ")
                     + "de ce business n'inclut pas « " + unDe[0].getLibelle() + " ».");
         }
-        Appelant.id().ifPresent(moi -> exigerDroit(moi, offertes));
+        Appelant.id().ifPresent(moi -> exigerDroit(moi, business, offertes));
     }
 
     /** L'offre du business inclut cette fonctionnalité (et abonnement en cours), sans regarder le profil. */
@@ -168,8 +177,9 @@ public class Acces {
     public void soiMemeOu(String userId, Fonctionnalite... unDe) {
         Appelant.id().ifPresent(moi -> {
             if (moi.equals(userId)) return;
-            exigerDroit(moi, unDe);
-            if (!partagentUnBusiness(moi, userId)) throw new ForbiddenException(HORS_BUSINESS);
+            Set<String> communs = businessCommuns(moi, userId);
+            if (communs.isEmpty()) throw new ForbiddenException(HORS_BUSINESS);
+            if (communs.stream().noneMatch(b -> aUnDroit(moi, b, unDe))) throw refus(unDe);
         });
     }
 
@@ -188,13 +198,55 @@ public class Acces {
         Appelant.id().ifPresent(moi -> {
             if (moi.equals(userId)) return;
             soiMemeOu(userId, Fonctionnalite.EQUIPE);
-            utilisateurs.findById(userId).ifPresent(u -> {
-                if (profils.estProprietaire(u.getUserProfile())) {
-                    throw new ForbiddenException("Le compte du propriétaire ne peut pas être modifié par un membre.");
-                }
-            });
+            if (businessCommuns(moi, userId).stream().anyMatch(b -> parBusiness.estProprietaire(userId, b))) {
+                throw new ForbiddenException(PROPRIETAIRE_INTOUCHABLE);
+            }
         });
     }
+
+    /**
+     * Gérer un membre dans ce business : droit Gérer l'équipe dans le business, la personne en fait partie
+     * et n'en est pas le propriétaire. Un business ne touche qu'à son propre rattachement.
+     */
+    public void gererMembre(String userId, String business) {
+        Appelant.id().ifPresent(moi -> {
+            if (moi.equals(userId)) return;
+            droit(business, Fonctionnalite.EQUIPE);
+            if (parBusiness.lien(userId, business).filter(l -> !l.isDeleted()).isEmpty()) {
+                throw new ForbiddenException("Cette personne ne fait pas partie de ce business.");
+            }
+            if (parBusiness.estProprietaire(userId, business)) throw new ForbiddenException(PROPRIETAIRE_INTOUCHABLE);
+        });
+    }
+
+    /**
+     * Business où l'appelant peut gérer cette personne (droit Gérer l'équipe, elle n'en est pas propriétaire) ;
+     * sans jeton : tous ses business (comportement d'avant).
+     */
+    public Set<String> businessOuGerer(String userId) {
+        return Appelant.id()
+                .map(moi -> nonRetires(userId).stream().filter(businessDe(moi)::contains)
+                        .filter(b -> parBusiness.peut(moi, b, Fonctionnalite.EQUIPE))
+                        .filter(b -> !parBusiness.estProprietaire(userId, b))
+                        .collect(Collectors.toSet()))
+                .orElseGet(() -> nonRetires(userId));
+    }
+
+    /** Business de la personne, y compris ceux où elle est désactivée (pas ceux d'où elle a été retirée). */
+    private Set<String> nonRetires(String userId) {
+        return rattachements.findByUser_Id(userId).stream()
+                .filter(us -> !us.isDeleted() && us.getStructure() != null)
+                .map(us -> us.getStructure().getIdStructure()).collect(Collectors.toSet());
+    }
+
+    /** La personne fait-elle partie d'un business que l'appelant ne gère pas ? (sans jeton : non) */
+    public boolean aussiAilleurs(String userId) {
+        if (Appelant.id().isEmpty()) return false;
+        Set<String> geres = businessOuGerer(userId);
+        return nonRetires(userId).stream().anyMatch(b -> !geres.contains(b));
+    }
+
+    private static final String PROPRIETAIRE_INTOUCHABLE = "Le compte du propriétaire ne peut pas être modifié par un membre.";
 
     // ------------------------------------------------------------------ données d'un business
 
@@ -236,34 +288,43 @@ public class Acces {
 
     private void exigerMembre(String moi, String business) {
         if (business == null || business.isBlank()) throw new ForbiddenException(HORS_BUSINESS);
-        Optional<String> id = structures.findById(business).map(Structure::getIdStructure)
-                .or(() -> structures.findFirstByCodeStructure(business).map(Structure::getIdStructure));
-        boolean membre = id.flatMap(s -> rattachements.findByUser_IdAndStructure_IdStructure(moi, s))
-                .filter(us -> !us.isDeleted()).isPresent();
-        if (!membre) throw new ForbiddenException(HORS_BUSINESS);
+        if (parBusiness.lienEnVigueur(moi, business).isEmpty()) throw new ForbiddenException(HORS_BUSINESS);
     }
 
-    private void exigerDroit(String moi, Fonctionnalite... unDe) {
+    /** Un des droits, par le profil de l'appelant dans ce business. */
+    private void exigerDroit(String moi, String business, Fonctionnalite... unDe) {
         if (unDe.length == 0) return;
-        Set<String> miens = droitsDe(moi);
-        if (Arrays.stream(unDe).noneMatch(f -> miens.contains(f.name()))) {
-            throw new ForbiddenException("Votre profil n'a pas le droit « " + unDe[0].getLibelle() + " ».");
-        }
+        if (!aUnDroit(moi, business, unDe)) throw refus(unDe);
     }
 
-    private Set<String> droitsDe(String moi) {
+    private boolean aUnDroit(String moi, String business, Fonctionnalite... unDe) {
+        if (unDe.length == 0) return true;
+        Set<String> miens = parBusiness.droits(moi, business);
+        return Arrays.stream(unDe).anyMatch(f -> miens.contains(f.name()));
+    }
+
+    private static ForbiddenException refus(Fonctionnalite... unDe) {
+        return new ForbiddenException("Votre profil n'a pas le droit « " + unDe[0].getLibelle() + " ».");
+    }
+
+    private Set<String> droitsDuCompte(String moi) {
         String profil = utilisateurs.findById(moi).map(AppUser::getUserProfile).orElse(null);
         return Set.copyOf(profils.droitsDe(profil).fonctionnalites());
     }
 
-    private boolean partagentUnBusiness(String a, String b) {
+    /** Business où les deux personnes sont rattachées (rattachements en vigueur). */
+    private Set<String> businessCommuns(String a, String b) {
         Set<String> deA = businessDe(a);
-        return businessDe(b).stream().anyMatch(deA::contains);
+        return businessDe(b).stream().filter(deA::contains).collect(Collectors.toSet());
+    }
+
+    private boolean partagentUnBusiness(String a, String b) {
+        return !businessCommuns(a, b).isEmpty();
     }
 
     private Set<String> businessDe(String userId) {
         List<UserStructure> liens = rattachements.findByUser_Id(userId);
-        return liens.stream().filter(us -> !us.isDeleted() && us.getStructure() != null)
+        return liens.stream().filter(us -> us.enVigueur() && us.getStructure() != null)
                 .map(us -> us.getStructure().getIdStructure()).collect(Collectors.toSet());
     }
 }

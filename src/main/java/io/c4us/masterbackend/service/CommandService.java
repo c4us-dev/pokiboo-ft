@@ -40,6 +40,7 @@ public class CommandService {
     private final io.c4us.masterbackend.repo.AppUserRepo utilisateurs;
     private final EmailService emailService;
     private final ProfilService profils;
+    private final ProfilParBusiness parBusiness;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
 
@@ -196,7 +197,7 @@ public class CommandService {
         if (userId != null && !userId.isBlank()) {
             AppUser u = utilisateurs.findById(userId)
                     .orElseThrow(() -> new IllegalArgumentException("Utilisateur inconnu."));
-            if (!peutAnnulerToutes(u)) {
+            if (!peutAnnulerToutes(u, command.getCodeStructure())) {
                 if (!userId.equals(command.getUserId()))
                     throw new IllegalArgumentException("Vous ne pouvez annuler que vos propres commandes.");
                 if (!nonValidee(command))
@@ -234,8 +235,9 @@ public class CommandService {
                 .map(s -> Boolean.TRUE.equals(s.getCollecteClient())).orElse(false);
     }
 
-    private boolean peutAnnulerToutes(AppUser u) {
-        return profils.droitsDe(u.getUserProfile()).fonctionnalites().contains(Fonctionnalite.VENTE_ANNULER.name());
+    /** Droit « Annuler une vente » dans le business de la vente. */
+    private boolean peutAnnulerToutes(AppUser u, String business) {
+        return parBusiness.peut(u.getId(), business, Fonctionnalite.VENTE_ANNULER);
     }
 
     /** Commande non réglée, sans rien d'encaissé. */

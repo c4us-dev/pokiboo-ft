@@ -51,6 +51,7 @@ public class FideliteService {
     private final StructureRepo structures;
     private final UserStructureRepo membres;
     private final AppUserRepo utilisateurs;
+    private final ProfilParBusiness parBusiness;
 
     // --- Réglages
 
@@ -175,7 +176,8 @@ public class FideliteService {
                 .stream()
                 .collect(Collectors.groupingBy(v -> Objects.requireNonNullElse(v.getUserId(), ""), LinkedHashMap::new, Collectors.toList()));
         Map<String, AppUser> equipe = new LinkedHashMap<>();
-        membres.findUsersByStructureId(structureId).forEach(u -> equipe.put(u.getId(), u));
+        Map<String, io.c4us.masterbackend.domain.UserStructure> liens = parBusiness.equipe(structureId);
+        liens.values().forEach(l -> equipe.put(l.getUser().getId(), l.getUser()));
         List<RistourneVendeur> lignes = new ArrayList<>();
         parVendeur.forEach((userId, liste) -> {
             AppUser u = equipe.remove(userId);
@@ -185,29 +187,51 @@ public class FideliteService {
                             .reduce((x, y) -> y).orElse(userId.isEmpty() ? "Vendeur inconnu" : userId);
             double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
             double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
-            Double salaire = u != null ? u.getSalaireBase() : null;
+            // salaire de base dans ce business (un ancien membre n'en a plus)
+            Double salaire = liens.containsKey(userId) ? parBusiness.salaire(liens.get(userId))
+                    : u != null && parBusiness.sansBusiness(userId) ? u.getSalaireBase() : null;
             lignes.add(new RistourneVendeur(userId.isEmpty() ? null : userId, nom, liste.size(), montant, ristourne,
                     salaire, arrondi(valeur(salaire) + ristourne)));
         });
         // membres de l'équipe sans vente sur la période (hors propriétaire, qui n'a pas de salaire)
-        equipe.values().stream().filter(u -> !ProfilService.PROPRIETAIRE.equalsIgnoreCase(String.valueOf(u.getUserProfile())))
+        equipe.values().stream()
+                .filter(u -> !ProfilService.PROPRIETAIRE.equalsIgnoreCase(String.valueOf(parBusiness.profil(liens.get(u.getId())))))
                 .filter(u -> !Boolean.TRUE.equals(u.getDeleted()))
-                .forEach(u -> lignes.add(new RistourneVendeur(u.getId(), u.getUserName(), 0, 0, 0, u.getSalaireBase(), valeur(u.getSalaireBase()))));
+                .forEach(u -> {
+                    Double salaire = parBusiness.salaire(liens.get(u.getId()));
+                    lignes.add(new RistourneVendeur(u.getId(), u.getUserName(), 0, 0, 0, salaire, valeur(salaire)));
+                });
         lignes.sort(Comparator.comparingDouble(RistourneVendeur::totalAVerser).reversed()
                 .thenComparing(RistourneVendeur::userName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         return lignes;
     }
 
-    /** Mois d'un utilisateur ({@code mois} au format AAAA-MM, mois en cours par défaut), toutes boutiques. */
+    /**
+     * Mois d'un utilisateur ({@code mois} au format AAAA-MM, mois en cours par défaut), toutes boutiques.
+     * {@code business} : son profil et son salaire dans ce business ; sinon son profil de compte et la somme
+     * de ses salaires dans tous ses business.
+     */
     @Transactional(readOnly = true)
-    public MonMois monMois(String userId, YearMonth mois) {
+    public MonMois monMois(String userId, YearMonth mois, String business) {
         AppUser u = utilisateurs.findById(userId).orElseThrow(() -> new ResourceNotFoundException("Utilisateur introuvable."));
         YearMonth m = mois != null ? mois : YearMonth.now();
         List<Command> liste = ventes.ventesDuVendeur(userId, m.atDay(1).atStartOfDay(), m.plusMonths(1).atDay(1).atStartOfDay());
         double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
         double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
-        return new MonMois(u.getId(), u.getUserName(), u.getUserProfile(), m.toString(), liste.size(), montant, ristourne,
-                u.getSalaireBase(), arrondi(valeur(u.getSalaireBase()) + ristourne), u.getUserPhoto());
+        String profil = u.getUserProfile();
+        Double salaire;
+        java.util.Optional<io.c4us.masterbackend.domain.UserStructure> ici = parBusiness.lienEnVigueur(userId, business);
+        if (ici.isPresent()) {
+            profil = parBusiness.profil(ici.get());
+            salaire = parBusiness.salaire(ici.get());
+        } else {
+            List<Double> salaires = membres.findByUser_Id(userId).stream().filter(io.c4us.masterbackend.domain.UserStructure::enVigueur)
+                    .map(parBusiness::salaire).filter(Objects::nonNull).toList();
+            salaire = salaires.isEmpty() ? (parBusiness.sansBusiness(userId) ? u.getSalaireBase() : null)
+                    : arrondi(salaires.stream().mapToDouble(Double::doubleValue).sum());
+        }
+        return new MonMois(u.getId(), u.getUserName(), profil, m.toString(), liste.size(), montant, ristourne,
+                salaire, arrondi(valeur(salaire) + ristourne), u.getUserPhoto());
     }
 
     private static double arrondi(double d) {

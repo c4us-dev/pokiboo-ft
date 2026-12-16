@@ -45,10 +45,18 @@ public class ProfilService {
 
     private final ProfilRepo profils;
     private final AppUserRepo utilisateurs;
+    private final io.c4us.masterbackend.repo.UserStructureRepo rattachements;
 
-    public ProfilService(ProfilRepo profils, AppUserRepo utilisateurs) {
+    public ProfilService(ProfilRepo profils, AppUserRepo utilisateurs, io.c4us.masterbackend.repo.UserStructureRepo rattachements) {
         this.profils = profils;
         this.utilisateurs = utilisateurs;
+        this.rattachements = rattachements;
+    }
+
+    /** Les comptes et leurs rattachements aux business portent le nom du profil : ils suivent le renommage. */
+    private int renommer(String ancien, String nouveau) {
+        rattachements.renommerProfil(ancien, nouveau);
+        return utilisateurs.renommerProfil(ancien, nouveau);
     }
 
     // --- App (web et mobile)
@@ -119,7 +127,7 @@ public class ProfilService {
             }
             if (!nom.equals(p.getNom())) {
                 // Les comptes portent le nom du profil : ils suivent le renommage
-                int n = utilisateurs.renommerProfil(p.getNom(), nom);
+                int n = renommer(p.getNom(), nom);
                 log.info("Profil « {} » renommé en « {} » ({} utilisateur(s))", p.getNom(), nom, n);
                 p.setNom(nom);
             }
@@ -135,7 +143,8 @@ public class ProfilService {
     public void supprimer(String id) {
         Profil p = trouver(id);
         if (p.isSysteme()) throw new ConflictException("Le profil du propriétaire ne peut pas être supprimé.");
-        long n = utilisateurs.countByUserProfileIgnoreCase(p.getNom());
+        long n = Math.max(utilisateurs.countByUserProfileIgnoreCase(p.getNom()),
+                rattachements.countByProfilIgnoreCaseAndDeletedFalse(p.getNom()));
         if (n > 0) {
             throw new ConflictException("« " + p.getNom() + " » est attribué à " + n
                     + " utilisateur(s). Changez leur profil ou désactivez celui-ci.");
@@ -198,12 +207,12 @@ public class ProfilService {
             Optional<Profil> existant = profils.findByNomIgnoreCase(ancien.trim());
             if (existant.isPresent()) {
                 // même profil, autre écriture : on aligne sur le nom exact
-                if (!existant.get().getNom().equals(ancien)) utilisateurs.renommerProfil(ancien, existant.get().getNom());
+                if (!existant.get().getNom().equals(ancien)) renommer(ancien, existant.get().getNom());
                 continue;
             }
             String cible = correspondance(ancien);
             if (cible != null && profils.existsByNomIgnoreCase(cible)) {
-                int n = utilisateurs.renommerProfil(ancien, cible);
+                int n = renommer(ancien, cible);
                 log.info("Profil d'utilisateur « {} » rattaché à « {} » ({} compte(s))", ancien, cible, n);
             }
         }
@@ -246,7 +255,7 @@ public class ProfilService {
                 if (bas.contains("super") != proprietaires) continue;
                 String cible = proprietaires ? PROPRIETAIRE : bas.contains("admin") ? GERANT : null;
                 if (cible != null && !nom.equals(cible)) {
-                    int n = utilisateurs.renommerProfil(nom, cible);
+                    int n = renommer(nom, cible);
                     log.info("Comptes « {} » passés en « {} » ({} compte(s))", nom, cible, n);
                 }
             }

@@ -36,6 +36,14 @@ public class Structure implements Serializable {
     private String descriptionStructure;
     private String codeStructure;
 
+    /** Dans la liste des business d'une personne : son profil, ses fonctionnalités et son salaire ici (non enregistrés). */
+    @jakarta.persistence.Transient
+    private String monProfil;
+    @jakarta.persistence.Transient
+    private java.util.List<String> mesFonctionnalites;
+    @jakarta.persistence.Transient
+    private Double monSalaire;
+
     // Identifiant/Nom du plan souscrit
     private String planStructure;
     private LocalDateTime startSub;

@@ -37,6 +37,7 @@ public class CodeValidationService {
     private final AppUserRepo utilisateurs;
     private final UserStructureRepo rattachements;
     private final ProfilService profils;
+    private final ProfilParBusiness parBusiness;
     private final PasswordEncoder encodeur;
 
     /** Validateur connu du téléphone : empreinte du secret, jamais le secret. */
@@ -66,10 +67,10 @@ public class CodeValidationService {
     /** Caissiers de la boutique (droit Encaisser, compte actif), avec l'empreinte de leur code. */
     @Transactional
     public List<Validateur> validateurs(String structureId) {
-        return rattachements.findUsersByStructureId(structureId).stream()
-                .filter(Objects::nonNull)
+        return parBusiness.equipe(structureId).values().stream()
+                .filter(l -> l.enVigueur() && parBusiness.fonctionnalites(l).contains(Fonctionnalite.CAISSE.name()))
+                .map(io.c4us.masterbackend.domain.UserStructure::getUser)
                 .filter(u -> !Boolean.TRUE.equals(u.getDeleted()) && !Boolean.FALSE.equals(u.getActive()))
-                .filter(this::peutEncaisser)
                 .distinct()
                 .map(u -> {
                     if (u.getCodeValidationHash() == null) nouveauSecret(u);
@@ -89,15 +90,20 @@ public class CodeValidationService {
         if (parts.length != 3 || !PREFIXE.equals(parts[0])) return Optional.empty();
         return utilisateurs.findById(parts[1]).map(u -> {
             boolean secret = u.getCodeValidation() != null && u.getCodeValidation().equals(parts[2]);
-            boolean membre = structureId != null && rattachements.findUsersByStructureId(structureId).stream()
-                    .anyMatch(m -> m != null && u.getId().equals(m.getId()));
+            // membre en vigueur de la boutique, avec le droit Encaisser dans cette boutique
+            boolean membre = structureId != null && parBusiness.lienEnVigueur(u.getId(), structureId).isPresent();
             boolean actif = !Boolean.TRUE.equals(u.getDeleted()) && !Boolean.FALSE.equals(u.getActive());
-            return new Verification(u, secret && membre && actif && peutEncaisser(u));
+            return new Verification(u, secret && membre && actif && parBusiness.peut(u.getId(), structureId, Fonctionnalite.CAISSE));
         });
     }
 
+    /** Peut encaisser dans au moins un de ses business (le code QR est le même partout). */
     public boolean peutEncaisser(AppUser u) {
-        return profils.droitsDe(u.getUserProfile()).fonctionnalites().contains(Fonctionnalite.CAISSE.name());
+        if (parBusiness.sansBusiness(u.getId())) {
+            return profils.droitsDe(u.getUserProfile()).fonctionnalites().contains(Fonctionnalite.CAISSE.name());
+        }
+        return rattachements.findByUser_Id(u.getId()).stream()
+                .anyMatch(l -> l.enVigueur() && parBusiness.fonctionnalites(l).contains(Fonctionnalite.CAISSE.name()));
     }
 
     private void exigerEncaisser(AppUser u) {

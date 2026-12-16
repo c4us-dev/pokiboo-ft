@@ -41,6 +41,7 @@ public class StructureService {
     private final AppUserRepo appUserRepo;
     private final SubscriptionPlanRepo planRepository;
     private final UserStructureRepo userStructureRepo;
+    private final ProfilParBusiness parBusiness;
 
     /**
      * 🔹 Méthode privée réutilisable pour copier l'intégralité des attributs du
@@ -193,7 +194,14 @@ public class StructureService {
     public List<Structure> getStructuresByUser(String userId) {
         log.info("Récupération optimisée des structures pour le user : {}", userId);
         return userStructureRepo.findByUserIdWithStructures(userId).stream()
-                .map(UserStructure::getStructure)
+                .filter(UserStructure::enVigueur)
+                .map(l -> {
+                    Structure s = l.getStructure();
+                    s.setMonProfil(parBusiness.profil(l));
+                    s.setMesFonctionnalites(parBusiness.fonctionnalites(l));
+                    s.setMonSalaire(parBusiness.salaire(l));
+                    return s;
+                })
                 .collect(Collectors.toList());
     }
 
