@@ -150,6 +150,9 @@ public class StructureService {
         userStructure.setUpdatedAt(today);
         userStructureRepo.save(userStructure);
 
+        // Comme dans « Mes business » : son profil et ses droits ici, pour ouvrir le business aussitôt
+        savedStructure.setMonProfil(parBusiness.profil(userStructure));
+        savedStructure.setMesFonctionnalites(parBusiness.fonctionnalites(userStructure));
         return savedStructure;
     }
 

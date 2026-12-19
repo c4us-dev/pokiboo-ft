@@ -114,6 +114,8 @@ class ControleAccesIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(nouveau))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         Structure c = structures.findById(cree.get("idStructure").asText()).orElseThrow();
+        assertThat(cree.get("monProfil").asText()).isEqualTo("Administrateur");
+        assertThat(cree.get("mesFonctionnalites").toString()).contains("BUSINESS", "EQUIPE");
         creees.add(c);
         assertThat(membres.findByUser_IdAndStructure_IdStructure(vendeuseA.getId(), c.getIdStructure()).orElseThrow()
                 .getProfil()).isEqualTo("Administrateur");
