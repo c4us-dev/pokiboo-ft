@@ -52,9 +52,12 @@ public class StructureRessource {
                     .body("Erreur : Le paramètre 'userId' est obligatoire pour lier cette structure à un utilisateur.");
         }
 
-        // Un business se crée pour soi-même, avec le droit Gérer les business
+        // Tout compte crée un business pour lui-même (un employé ailleurs aussi) : il en devient l'Administrateur.
+        // Un business déjà enregistré (envoi répété du mobile) ne se renvoie que par qui le gère.
         io.c4us.masterbackend.securite.Appelant.acteur(userId.trim());
-        if (!acces.peut(BUSINESS)) throw new io.c4us.masterbackend.exception.ForbiddenException("Votre profil ne permet pas de créer un business.");
+        if (struct.getIdStructure() != null && structureService.existe(struct.getIdStructure())) {
+            acces.droit(struct.getIdStructure(), BUSINESS);
+        }
         try {
             Structure created = structureService.createStructure(struct, userId.trim());
             return ResponseEntity.created(URI.create("/structure/" + created.getIdStructure()))

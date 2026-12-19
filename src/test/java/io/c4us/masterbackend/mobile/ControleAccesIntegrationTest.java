@@ -49,6 +49,7 @@ class ControleAccesIntegrationTest {
     @Autowired ProductRepo produits;
     @Autowired DepenseRepo depenses;
     @Autowired ProfilRepo profils;
+    @Autowired SubscriptionPlanRepo plans;
     @MockitoBean JavaMailSender mailSender;
 
     private final List<String> comptes = new ArrayList<>();
@@ -57,6 +58,8 @@ class ControleAccesIntegrationTest {
     private String jProprioA, jVendeuseA, jProprioB;
     private Profil vendeur;
     private final List<String> profilsCrees = new ArrayList<>();
+    private final List<Structure> creees = new ArrayList<>();
+    private final List<SubscriptionPlan> offres = new ArrayList<>();
 
     @BeforeEach
     void preparer() throws Exception {
@@ -78,7 +81,9 @@ class ControleAccesIntegrationTest {
 
     @AfterEach
     void nettoyer() {
-        for (Structure s : List.of(a, b)) {
+        List<Structure> toutes = new ArrayList<>(List.of(a, b));
+        toutes.addAll(creees);
+        for (Structure s : toutes) {
             String id = s.getIdStructure();
             commandes.findByCodeStructure(id).forEach(commandes::delete);
             depenses.findByCodeStructure(id).forEach(depenses::delete);
@@ -90,6 +95,51 @@ class ControleAccesIntegrationTest {
         users.deleteAllById(comptes);
         profils.delete(vendeur);
         profils.deleteAllById(profilsCrees);
+        plans.deleteAll(offres);
+    }
+
+    @Test
+    void unEmployeCreeSonPropreBusinessEtEnEstLAdministrateur() throws Exception {
+        SubscriptionPlan offre = new SubscriptionPlan();
+        offre.setName("Offre test " + UUID.randomUUID().toString().substring(0, 6));
+        offre.setNombreBusiness(1);
+        offre.setNombreJourSouscription(30);
+        offre.setIsActive(true);
+        offre.setUserManagement(true); // l'équipe est dans l'offre : le droit vient alors du profil
+        offres.add(offre = plans.save(offre));
+        String nouveau = "{\"nomStructure\":\"Boutique de la vendeuse\",\"planStructure\":\"" + offre.getName() + "\"}";
+
+        // La vendeuse de A (profil sans « Gérer les business ») crée son business
+        JsonNode cree = json.readTree(mvc.perform(avec(post("/structure").param("userId", vendeuseA.getId()), jVendeuseA)
+                        .contentType(MediaType.APPLICATION_JSON).content(nouveau))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        Structure c = structures.findById(cree.get("idStructure").asText()).orElseThrow();
+        creees.add(c);
+        assertThat(membres.findByUser_IdAndStructure_IdStructure(vendeuseA.getId(), c.getIdStructure()).orElseThrow()
+                .getProfil()).isEqualTo("Administrateur");
+        // Son compte garde son profil : Administrateur dans son business, toujours vendeuse dans A
+        assertThat(users.findById(vendeuseA.getId()).orElseThrow().getUserProfile()).isEqualTo(vendeur.getNom());
+        mvc.perform(avec(get("/user/users/" + c.getIdStructure()), jVendeuseA)).andExpect(status().isOk());
+        mvc.perform(avec(put("/structure/update-plan").param("id", c.getIdStructure()).param("plan", offre.getName()), jVendeuseA))
+                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+        mvc.perform(avec(get("/user/users/" + a.getIdStructure()), jVendeuseA)).andExpect(status().isForbidden());
+
+        // On ne renvoie pas un business qu'on ne gère pas (ce serait l'écraser)
+        String ecraser = "{\"idStructure\":\"" + a.getIdStructure() + "\",\"nomStructure\":\"Prise\",\"planStructure\":\""
+                + offre.getName() + "\"}";
+        mvc.perform(avec(post("/structure").param("userId", vendeuseA.getId()), jVendeuseA)
+                .contentType(MediaType.APPLICATION_JSON).content(ecraser)).andExpect(status().isForbidden());
+        mvc.perform(avec(post("/structure").param("userId", proprioB.getId()), jProprioB)
+                .contentType(MediaType.APPLICATION_JSON).content(ecraser)).andExpect(status().isForbidden());
+        assertThat(structures.findById(a.getIdStructure()).orElseThrow().getNomStructure()).isEqualTo(a.getNomStructure());
+
+        // Un envoi répété de son propre business ne la rattache pas deux fois
+        String renvoi = "{\"idStructure\":\"" + c.getIdStructure() + "\",\"nomStructure\":\"Boutique de la vendeuse\",\"planStructure\":\""
+                + offre.getName() + "\"}";
+        mvc.perform(avec(post("/structure").param("userId", vendeuseA.getId()), jVendeuseA)
+                .contentType(MediaType.APPLICATION_JSON).content(renvoi)).andExpect(status().isCreated());
+        assertThat(membres.findByUser_Id(vendeuseA.getId()).stream()
+                .filter(l -> c.getIdStructure().equals(l.getStructure().getIdStructure()))).hasSize(1);
     }
 
     @Test
