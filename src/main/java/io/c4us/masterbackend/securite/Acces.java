@@ -63,14 +63,6 @@ public class Acces {
         });
     }
 
-    /**
-     * L'appelant a ce droit par le profil de son compte (sans jeton : oui, comportement d'avant). Pour une
-     * action hors de tout business (créer un business) ; dans un business, voir {@link #peutDans}.
-     */
-    public boolean peut(Fonctionnalite f) {
-        return Appelant.id().map(moi -> droitsDuCompte(moi).contains(f.name())).orElse(true);
-    }
-
     /** L'appelant a ce droit dans ce business, par son profil dans le business (sans jeton : oui). */
     public boolean peutDans(String business, Fonctionnalite f) {
         return Appelant.id().map(moi -> parBusiness.peut(moi, business, f)).orElse(true);
@@ -310,11 +302,6 @@ public class Acces {
         String plan = s.getPlanStructure() == null || s.getPlanStructure().isBlank() ? "" : s.getPlanStructure() + " ";
         return "L'offre " + plan + "de « " + s.getNomStructure() + " » n'inclut pas « " + f.getLibelle()
                 + " ». Pour l'ajouter, passez à une offre supérieure : " + io.c4us.masterbackend.service.Limites.CONTACT + ".";
-    }
-
-    private Set<String> droitsDuCompte(String moi) {
-        String profil = utilisateurs.findById(moi).map(AppUser::getUserProfile).orElse(null);
-        return Set.copyOf(profils.droitsDe(profil).fonctionnalites());
     }
 
     /** Business où les deux personnes sont rattachées (rattachements en vigueur). */

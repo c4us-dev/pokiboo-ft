@@ -88,6 +88,10 @@ public class StructureService {
     /**
      * 🔹 Création d'une structure ET copie des règles du plan souscrit
      */
+    public boolean existe(String idStructure) {
+        return structureRepo.existsById(idStructure);
+    }
+
     public Structure createStructure(Structure struct, String userId) {
         log.info("Création d'une nouvelle structure pour l'utilisateur ID: {}", userId);
 
@@ -111,13 +115,13 @@ public class StructureService {
 
         LocalDateTime today = LocalDateTime.now();
 
-        // La suspension ne se décide pas côté client : une nouvelle structure n'est jamais suspendue,
-        // et un identifiant déjà connu garde l'état fixé par la plateforme.
+        // Envoi répété d'un business déjà enregistré (mobile hors ligne) : rien ne change, on le renvoie.
+        // Il se modifie par PUT /structure/{id} ; la suspension reste celle fixée par la plateforme.
         Structure existante = struct.getIdStructure() == null ? null
                 : structureRepo.findById(struct.getIdStructure()).orElse(null);
-        struct.setSuspendu(existante != null && Boolean.TRUE.equals(existante.getSuspendu()));
-        struct.setMotifSuspension(existante != null ? existante.getMotifSuspension() : null);
-        if (Boolean.TRUE.equals(struct.getSuspendu())) struct.setActive(false);
+        if (existante != null) return existante;
+        struct.setSuspendu(false);
+        struct.setMotifSuspension(null);
 
         // 1. Définition des dates de souscription
         struct.setStartSub(today);
@@ -135,15 +139,20 @@ public class StructureService {
         // 4. Sauvegarde de la structure
         Structure savedStructure = structureRepo.save(struct);
 
-        // 5. Gestion de la liaison pivot (UserStructure)
+        // 5. Rattachement du créateur, propriétaire avec le profil Administrateur dans CE business, quel que
+        //    soit le profil de son compte (un vendeur d'un autre business qui crée le sien en est l'Administrateur).
         UserStructure userStructure = new UserStructure();
         userStructure.setUser(creator);
         userStructure.setStructure(savedStructure);
         userStructure.setRoleInStructure("PROPRIETAIRE");
+        userStructure.setProfil(ProfilService.PROPRIETAIRE);
         userStructure.setDeleted(false);
         userStructure.setUpdatedAt(today);
         userStructureRepo.save(userStructure);
 
+        // Comme dans « Mes business » : son profil et ses droits ici, pour ouvrir le business aussitôt
+        savedStructure.setMonProfil(parBusiness.profil(userStructure));
+        savedStructure.setMesFonctionnalites(parBusiness.fonctionnalites(userStructure));
         return savedStructure;
     }
 
