@@ -10,9 +10,11 @@ import io.c4us.masterbackend.constant.Fonctionnalite;
 import io.c4us.masterbackend.domain.AppUser;
 import io.c4us.masterbackend.domain.Command;
 import io.c4us.masterbackend.domain.CommandLine;
+import io.c4us.masterbackend.domain.ReglementCommande;
 import io.c4us.masterbackend.exception.ResourceNotFoundException;
 import io.c4us.masterbackend.repo.CommandRepo;
 import io.c4us.masterbackend.repo.ProductRepo;
+import io.c4us.masterbackend.repo.ReglementCommandeRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
 import io.c4us.masterbackend.domain.Product;
 import io.c4us.masterbackend.domain.Structure;
@@ -41,6 +43,7 @@ public class CommandService {
     private final EmailService emailService;
     private final ProfilService profils;
     private final ProfilParBusiness parBusiness;
+    private final ReglementCommandeRepo reglements;
 
     // --- CRÉATION & LOGIQUE MÉTIER ---
 
@@ -104,10 +107,12 @@ public class CommandService {
         // 5. FIDÉLITÉ : client de la boutique (créé au besoin), points sur le montant payé, ristourne du vendeur
         fidelite.client(command.getCustomerNum(), command.getCustomerName(), commandDto.getCodeStructure())
                 .ifPresent(client -> crediterPoints(command, client, command.getTotalAmount()));
+        // Ristourne sur ce qui est payé à la vente ; la partie à crédit en donne au fur et à mesure des règlements
         double taux = fidelite.tauxRistourne(commandDto.getCodeStructure());
-        double montantVente = valeur(command.getTotalAmount()) + valeur(command.getTotalCredit());
         command.setTauxRistourne(taux);
-        command.setRistourne(Math.round(montantVente * taux) / 100.0);
+        command.setRistourne(ristourneSur(valeur(command.getTotalAmount()), taux));
+        command.setRistourneReglements(0.0);
+        command.setRistourneSurEncaisse(true);
 
         // 6. SAUVEGARDE
         try {
@@ -131,6 +136,35 @@ public class CommandService {
 
     private static double valeur(Double d) {
         return d == null ? 0 : d;
+    }
+
+    private static double ristourneSur(double montant, double taux) {
+        return Math.round(montant * taux) / 100.0;
+    }
+
+    /**
+     * Garde la trace du règlement et ajoute au vendeur la ristourne sur le montant réglé, au taux de la vente.
+     * Les ventes d'avant ce changement avaient déjà leur ristourne sur la partie à crédit : rien n'est ajouté.
+     */
+    private void enregistrerReglement(Command command, double montant, String regleParId) {
+        if (montant <= 0) return;
+        double r = Boolean.TRUE.equals(command.getRistourneSurEncaisse()) ? ristourneSur(montant, valeur(command.getTauxRistourne())) : 0;
+        if (r > 0) {
+            command.setRistourne(Math.round((valeur(command.getRistourne()) + r) * 100) / 100.0);
+            command.setRistourneReglements(Math.round((valeur(command.getRistourneReglements()) + r) * 100) / 100.0);
+        }
+        ReglementCommande reglement = new ReglementCommande();
+        reglement.setId(java.util.UUID.randomUUID().toString());
+        reglement.setCommandId(command.getId());
+        reglement.setStructureId(command.getCodeStructure());
+        reglement.setVendeurId(command.getUserId());
+        reglement.setVendeurNom(command.getUserName());
+        reglement.setMontant(montant);
+        reglement.setRistourne(r);
+        reglement.setTauxRistourne(valeur(command.getTauxRistourne()));
+        reglement.setRegleParId(command.getReglePar() != null ? command.getReglePar() : regleParId);
+        reglement.setDateReglement(LocalDateTime.now());
+        reglements.save(reglement);
     }
 
     private void configurerMontants(Command command, CommandDto dto) {
@@ -284,6 +318,8 @@ public class CommandService {
         if (command.getTotalCredit() <= 0) {
             command.setStatus("COMPLETED");
         }
+
+        enregistrerReglement(command, amountPaid, userId);
 
         // Points sur le montant réglé
         final double regle = amountPaid;

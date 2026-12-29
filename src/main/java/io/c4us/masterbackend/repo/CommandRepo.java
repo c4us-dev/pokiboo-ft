@@ -105,12 +105,13 @@ public interface CommandRepo extends JpaRepository<Command, String> { // 👈 Ch
 
         /**
          * Statistiques du super-admin : par business, jour et statut, nombre de commandes, montant des ventes
-         * (encaissé + crédit), encaissé, crédit restant et ristournes. Sans filtre de business si {@code code} est vide.
+         * (encaissé + crédit), encaissé, crédit restant et ristournes gagnées le jour de la vente (celles des
+         * règlements sont comptées le jour du règlement). Sans filtre de business si {@code code} est vide.
          */
         @Query(value = "SELECT c.code_structure, CAST(c.order_date AS date) AS jour, c.status, COUNT(*), "
                         + "COALESCE(SUM(COALESCE(c.total_amount, 0) + COALESCE(c.total_credit, 0)), 0), "
                         + "COALESCE(SUM(COALESCE(c.total_amount, 0)), 0), COALESCE(SUM(COALESCE(c.total_credit, 0)), 0), "
-                        + "COALESCE(SUM(COALESCE(c.ristourne, 0)), 0) "
+                        + "COALESCE(SUM(GREATEST(COALESCE(c.ristourne, 0) - COALESCE(c.ristourne_reglements, 0), 0)), 0) "
                         + "FROM commands c WHERE c.deleted = false AND c.order_date >= :du AND c.order_date < :au "
                         + "AND (CAST(:code AS text) IS NULL OR c.code_structure = CAST(:code AS text)) "
                         + "GROUP BY c.code_structure, CAST(c.order_date AS date), c.status", nativeQuery = true)

@@ -32,9 +32,27 @@ public class Command implements Serializable, Persistable<String> {
 
     /** Points de fidélité donnés au client pour cette vente (retirés si elle est annulée). */
     private Double pointsAttribues = 0.0;
-    /** Ristourne due au vendeur pour cette vente (FCFA), au taux de la boutique le jour de la vente. */
+    /**
+     * Ristourne gagnée par le vendeur sur cette vente (FCFA), au taux de la boutique le jour de la vente :
+     * sur le montant payé à la vente, puis sur chaque règlement d'un crédit (voir {@link ReglementCommande}).
+     */
     private Double ristourne = 0.0;
     private Double tauxRistourne = 0.0;
+    /** Part de {@link #ristourne} venue des règlements du crédit ; le reste est gagné le jour de la vente. */
+    private Double ristourneReglements = 0.0;
+    /**
+     * Ristourne calculée sur l'encaissé (ventes enregistrées depuis ce changement). Vide pour les ventes d'avant,
+     * dont la ristourne comptait déjà la partie à crédit : leurs règlements n'en ajoutent pas.
+     */
+    private Boolean ristourneSurEncaisse;
+
+    /** Ristourne gagnée le jour de la vente (sans celle des règlements). */
+    @jakarta.persistence.Transient
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public double ristourneALaVente() {
+        double r = ristourne == null ? 0 : ristourne, regl = ristourneReglements == null ? 0 : ristourneReglements;
+        return Math.max(0, r - regl);
+    }
 
     /** Qui a encaissé le règlement de la commande (caissier), et comment. */
     private String reglePar;
