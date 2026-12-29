@@ -102,4 +102,17 @@ public interface CommandRepo extends JpaRepository<Command, String> { // 👈 Ch
         /** Commandes non réglées d'une boutique, de la plus ancienne à la plus récente. */
         @Query("SELECT c FROM Command c WHERE c.codeStructure = :code AND c.deleted = false AND c.status = 'PENDING' ORDER BY c.orderDate ASC")
         List<Command> nonReglees(@Param("code") String code);
+
+        /**
+         * Statistiques du super-admin : par business, jour et statut, nombre de commandes, montant des ventes
+         * (encaissé + crédit), encaissé, crédit restant et ristournes. Sans filtre de business si {@code code} est vide.
+         */
+        @Query(value = "SELECT c.code_structure, CAST(c.order_date AS date) AS jour, c.status, COUNT(*), "
+                        + "COALESCE(SUM(COALESCE(c.total_amount, 0) + COALESCE(c.total_credit, 0)), 0), "
+                        + "COALESCE(SUM(COALESCE(c.total_amount, 0)), 0), COALESCE(SUM(COALESCE(c.total_credit, 0)), 0), "
+                        + "COALESCE(SUM(COALESCE(c.ristourne, 0)), 0) "
+                        + "FROM commands c WHERE c.deleted = false AND c.order_date >= :du AND c.order_date < :au "
+                        + "AND (CAST(:code AS text) IS NULL OR c.code_structure = CAST(:code AS text)) "
+                        + "GROUP BY c.code_structure, CAST(c.order_date AS date), c.status", nativeQuery = true)
+        List<Object[]> statistiques(@Param("du") LocalDateTime du, @Param("au") LocalDateTime au, @Param("code") String code);
 }

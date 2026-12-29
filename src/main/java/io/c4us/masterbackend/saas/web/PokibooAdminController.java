@@ -1,7 +1,9 @@
 package io.c4us.masterbackend.saas.web;
 
 import io.c4us.masterbackend.saas.dto.PokibooAdminDtos.*;
+import io.c4us.masterbackend.saas.dto.StatistiquesDtos.Statistiques;
 import io.c4us.masterbackend.saas.service.PokibooAdminService;
+import io.c4us.masterbackend.saas.service.StatistiquesService;
 import io.c4us.masterbackend.service.ModePaiementService;
 import io.c4us.masterbackend.service.ProfilService;
 import org.springframework.web.multipart.MultipartFile;
@@ -9,7 +11,9 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 
 /** Administration de l'app Pokiboo (rôle SUPER_ADMIN, protégé par SaasSecurityConfig). */
 @RestController
@@ -19,11 +23,24 @@ public class PokibooAdminController {
     private final PokibooAdminService service;
     private final ModePaiementService modesPaiement;
     private final ProfilService profils;
+    private final StatistiquesService statistiques;
 
-    public PokibooAdminController(PokibooAdminService service, ModePaiementService modesPaiement, ProfilService profils) {
+    public PokibooAdminController(PokibooAdminService service, ModePaiementService modesPaiement, ProfilService profils,
+                                  StatistiquesService statistiques) {
         this.service = service;
         this.modesPaiement = modesPaiement;
         this.profils = profils;
+        this.statistiques = statistiques;
+    }
+
+    // --- Statistiques (globales, ou d'un business avec ?structure=)
+
+    @GetMapping("/statistiques")
+    public Statistiques statistiques(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate du,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate au,
+                                     @RequestParam(defaultValue = StatistiquesService.JOUR) String pas,
+                                     @RequestParam(required = false) String structure) {
+        return statistiques.calculer(du, au, pas, structure);
     }
 
     // --- Profils et fonctionnalités
