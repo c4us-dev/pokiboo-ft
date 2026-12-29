@@ -6,6 +6,7 @@ import io.c4us.masterbackend.domain.UserStructure;
 import io.c4us.masterbackend.exception.ResourceNotFoundException;
 import io.c4us.masterbackend.repo.AppUserRepo;
 import io.c4us.masterbackend.repo.CommandRepo;
+import io.c4us.masterbackend.repo.ReglementCommandeRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
 import io.c4us.masterbackend.repo.UserStructureRepo;
 import io.c4us.masterbackend.saas.dto.StatistiquesDtos.*;
@@ -35,10 +36,12 @@ public class StatistiquesService {
     private final UserStructureRepo liens;
     private final AppUserRepo utilisateurs;
     private final ProfilParBusiness parBusiness;
+    private final ReglementCommandeRepo reglements;
 
     public StatistiquesService(CommandRepo commandes, StructureRepo structures, UserStructureRepo liens,
-                               AppUserRepo utilisateurs, ProfilParBusiness parBusiness) {
+                               AppUserRepo utilisateurs, ProfilParBusiness parBusiness, ReglementCommandeRepo reglements) {
         this.commandes = commandes;
+        this.reglements = reglements;
         this.structures = structures;
         this.liens = liens;
         this.utilisateurs = utilisateurs;
@@ -64,15 +67,22 @@ public class StatistiquesService {
         Cumul total = new Cumul();
         Map<String, Cumul> serie = new TreeMap<>();
         Map<String, Cumul> parStructure = new HashMap<>();
-        for (Object[] r : commandes.statistiques(debut.atStartOfDay(), fin.plusDays(1).atStartOfDay(), code)) {
-            LocalDate jour = r[1] instanceof java.sql.Date d ? d.toLocalDate() : LocalDate.parse(r[1].toString());
-            String cle = MOIS.equals(p) ? YearMonth.from(jour).toString() : jour.toString();
+        java.time.LocalDateTime t0 = debut.atStartOfDay(), t1 = fin.plusDays(1).atStartOfDay();
+        for (Object[] r : commandes.statistiques(t0, t1, code)) {
+            String cle = cle(r[1], p);
             String statut = (String) r[2];
             long n = ((Number) r[3]).longValue();
             double[] m = {nombre(r[4]), nombre(r[5]), nombre(r[6]), nombre(r[7])};
             total.ajouter(statut, n, m);
             serie.computeIfAbsent(cle, k -> new Cumul()).ajouter(statut, n, m);
             if (r[0] != null) parStructure.computeIfAbsent((String) r[0], k -> new Cumul()).ajouter(statut, n, m);
+        }
+        // Ristourne des crédits réglés : comptée le jour du règlement
+        for (Object[] r : reglements.ristournesParJour(t0, t1, code)) {
+            double ristourne = nombre(r[2]);
+            total.ristournes += ristourne;
+            serie.computeIfAbsent(cle(r[1], p), k -> new Cumul()).ristournes += ristourne;
+            if (r[0] != null) parStructure.computeIfAbsent((String) r[0], k -> new Cumul()).ristournes += ristourne;
         }
         List<Point> points = new ArrayList<>();
         for (String cle : periodes(debut, fin, p)) points.add(new Point(cle, serie.getOrDefault(cle, new Cumul()).dto()));
@@ -161,6 +171,11 @@ public class StatistiquesService {
             for (LocalDate j = debut; !j.isAfter(fin); j = j.plusDays(1)) l.add(j.toString());
         }
         return l;
+    }
+
+    private static String cle(Object jour, String pas) {
+        LocalDate j = jour instanceof java.sql.Date d ? d.toLocalDate() : LocalDate.parse(jour.toString());
+        return MOIS.equals(pas) ? YearMonth.from(j).toString() : j.toString();
     }
 
     private static double nombre(Object o) { return o == null ? 0 : ((Number) o).doubleValue(); }

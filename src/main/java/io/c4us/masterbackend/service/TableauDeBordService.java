@@ -31,6 +31,8 @@ import io.c4us.masterbackend.DTOs.PaieDtos.StockBas;
 import io.c4us.masterbackend.DTOs.PaieDtos.TableauDeBord;
 import io.c4us.masterbackend.domain.AppUser;
 import io.c4us.masterbackend.domain.Command;
+import io.c4us.masterbackend.domain.ReglementCommande;
+import io.c4us.masterbackend.repo.ReglementCommandeRepo;
 import io.c4us.masterbackend.domain.CommandLine;
 import io.c4us.masterbackend.domain.Depense;
 import io.c4us.masterbackend.domain.PaiementSalaire;
@@ -63,6 +65,7 @@ public class TableauDeBordService {
     private final AppUserRepo utilisateurs;
     private final PaieService paie;
     private final ProfilParBusiness parBusiness;
+    private final ReglementCommandeRepo reglements;
 
     @Transactional(readOnly = true)
     public TableauDeBord calculer(String structureId, LocalDate du, LocalDate au) {
@@ -103,7 +106,7 @@ public class TableauDeBordService {
                 valides.isEmpty() ? 0 : arrondi(ventes / valides.size()),
                 evolution(valides, deps, verses, debut, fin),
                 modes(valides),
-                equipe(structureId, valides, paieParEmploye),
+                equipe(structureId, valides, paieParEmploye, reglements.reglementsValides(structureId, t0, t1)),
                 nonReglees(structureId),
                 arrondi(commandes.nonReglees(structureId).stream().mapToDouble(c -> valeur(c.getTotalCredit())).sum()),
                 topProduits(valides),
@@ -154,12 +157,18 @@ public class TableauDeBordService {
         return trie;
     }
 
-    private List<Membre> equipe(String structureId, List<Command> ventes, Map<String, LignePaie> paieParEmploye) {
+    private List<Membre> equipe(String structureId, List<Command> ventes, Map<String, LignePaie> paieParEmploye,
+                                List<ReglementCommande> reglementsPeriode) {
+        // Ristourne des crédits réglés sur la période, par vendeur
+        Map<String, Double> desReglements = new HashMap<>();
+        reglementsPeriode.stream().filter(x -> x.getVendeurId() != null)
+                .forEach(x -> desReglements.merge(x.getVendeurId(), valeur(x.getRistourne()), Double::sum));
         Map<String, AppUser> users = new LinkedHashMap<>();
         Map<String, io.c4us.masterbackend.domain.UserStructure> liens = parBusiness.equipe(structureId);
         liens.values().stream().map(io.c4us.masterbackend.domain.UserStructure::getUser).filter(Objects::nonNull)
                 .filter(u -> !Boolean.TRUE.equals(u.getDeleted())).forEach(u -> users.put(u.getId(), u));
-        ventes.stream().map(Command::getUserId).filter(Objects::nonNull).filter(id -> !users.containsKey(id)).distinct()
+        java.util.stream.Stream.concat(ventes.stream().map(Command::getUserId), desReglements.keySet().stream())
+                .filter(Objects::nonNull).filter(id -> !users.containsKey(id)).distinct()
                 .forEach(id -> utilisateurs.findById(id).ifPresent(u -> users.put(id, u)));
         List<Command> enAttente = commandes.nonReglees(structureId);
         List<Membre> r = new ArrayList<>();
@@ -174,7 +183,7 @@ public class TableauDeBordService {
             io.c4us.masterbackend.domain.UserStructure lien = liens.get(id);
             r.add(new Membre(id, u.getUserName(), lien != null ? parBusiness.profil(lien) : u.getUserProfile(), siennes.size(),
                     arrondi(somme(siennes, c -> valeur(c.getTotalAmount()) + valeur(c.getTotalCredit()))),
-                    arrondi(somme(siennes, c -> valeur(c.getRistourne()))), arrondi(encaisse),
+                    arrondi(somme(siennes, Command::ristourneALaVente) + desReglements.getOrDefault(id, 0.0)), arrondi(encaisse),
                     siennes.stream().filter(c -> Boolean.TRUE.equals(c.getValideParQr())).count(),
                     sesNonReglees.size(), arrondi(somme(sesNonReglees, c -> valeur(c.getTotalCredit()))),
                     lien != null ? parBusiness.salaire(lien) : null, lp == null ? 0 : lp.totalDu(), lp == null ? 0 : lp.verse(), lp == null ? 0 : lp.reste()));

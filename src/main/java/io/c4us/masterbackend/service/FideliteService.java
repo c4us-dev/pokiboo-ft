@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +28,12 @@ import io.c4us.masterbackend.DTOs.FideliteDtos.RistourneVendeur;
 import io.c4us.masterbackend.domain.Command;
 import io.c4us.masterbackend.domain.Customer;
 import io.c4us.masterbackend.domain.ProgrammeFidelite;
+import io.c4us.masterbackend.domain.ReglementCommande;
 import io.c4us.masterbackend.domain.Structure;
 import io.c4us.masterbackend.repo.CommandRepo;
 import io.c4us.masterbackend.repo.CustomerRepo;
 import io.c4us.masterbackend.repo.ProgrammeFideliteRepo;
+import io.c4us.masterbackend.repo.ReglementCommandeRepo;
 import io.c4us.masterbackend.repo.StructureRepo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +55,7 @@ public class FideliteService {
     private final UserStructureRepo membres;
     private final AppUserRepo utilisateurs;
     private final ProfilParBusiness parBusiness;
+    private final ReglementCommandeRepo reglements;
 
     // --- Réglages
 
@@ -172,9 +176,15 @@ public class FideliteService {
         LocalDate fin = au != null ? au : LocalDate.now();
         LocalDate debut = du != null ? du : fin.withDayOfMonth(1);
         if (debut.isAfter(fin)) throw new IllegalArgumentException("La date de début est après la date de fin.");
-        Map<String, List<Command>> parVendeur = ventes.ventesValides(structureId, debut.atStartOfDay(), fin.plusDays(1).atStartOfDay())
+        LocalDateTime t0 = debut.atStartOfDay(), t1 = fin.plusDays(1).atStartOfDay();
+        Map<String, List<Command>> parVendeur = ventes.ventesValides(structureId, t0, t1)
                 .stream()
                 .collect(Collectors.groupingBy(v -> Objects.requireNonNullElse(v.getUserId(), ""), LinkedHashMap::new, Collectors.toList()));
+        // Ristourne des crédits réglés sur la période (ventes de la période ou d'avant)
+        Map<String, Double> desReglements = new HashMap<>();
+        for (ReglementCommande r : reglements.reglementsValides(structureId, t0, t1))
+            desReglements.merge(Objects.requireNonNullElse(r.getVendeurId(), ""), valeur(r.getRistourne()), Double::sum);
+        desReglements.keySet().forEach(id -> parVendeur.putIfAbsent(id, new ArrayList<>()));
         Map<String, AppUser> equipe = new LinkedHashMap<>();
         Map<String, io.c4us.masterbackend.domain.UserStructure> liens = parBusiness.equipe(structureId);
         liens.values().forEach(l -> equipe.put(l.getUser().getId(), l.getUser()));
@@ -186,7 +196,8 @@ public class FideliteService {
                     : liste.stream().map(Command::getUserName).filter(n -> n != null && !n.isBlank())
                             .reduce((x, y) -> y).orElse(userId.isEmpty() ? "Vendeur inconnu" : userId);
             double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
-            double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
+            double ristourne = arrondi(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
+                    + desReglements.getOrDefault(userId, 0.0));
             // salaire de base dans ce business (un ancien membre n'en a plus)
             Double salaire = liens.containsKey(userId) ? parBusiness.salaire(liens.get(userId))
                     : u != null && parBusiness.sansBusiness(userId) ? u.getSalaireBase() : null;
@@ -215,9 +226,11 @@ public class FideliteService {
     public MonMois monMois(String userId, YearMonth mois, String business) {
         AppUser u = utilisateurs.findById(userId).orElseThrow(() -> new ResourceNotFoundException("Utilisateur introuvable."));
         YearMonth m = mois != null ? mois : YearMonth.now();
-        List<Command> liste = ventes.ventesDuVendeur(userId, m.atDay(1).atStartOfDay(), m.plusMonths(1).atDay(1).atStartOfDay());
+        LocalDateTime t0 = m.atDay(1).atStartOfDay(), t1 = m.plusMonths(1).atDay(1).atStartOfDay();
+        List<Command> liste = ventes.ventesDuVendeur(userId, t0, t1);
         double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
-        double ristourne = arrondi(liste.stream().mapToDouble(v -> valeur(v.getRistourne())).sum());
+        double ristourne = arrondi(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
+                + reglements.reglementsDuVendeur(userId, t0, t1).stream().mapToDouble(r -> valeur(r.getRistourne())).sum());
         String profil = u.getUserProfile();
         Double salaire;
         java.util.Optional<io.c4us.masterbackend.domain.UserStructure> ici = parBusiness.lienEnVigueur(userId, business);

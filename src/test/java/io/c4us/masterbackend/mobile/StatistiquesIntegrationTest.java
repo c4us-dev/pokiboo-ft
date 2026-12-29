@@ -44,6 +44,7 @@ class StatistiquesIntegrationTest {
     @Autowired UserStructureRepo membres;
     @Autowired CommandRepo commandes;
     @Autowired JdbcTemplate jdbc;
+    @Autowired io.c4us.masterbackend.repo.ReglementCommandeRepo reglements;
     @MockitoBean JavaMailSender mailSender;
 
     private final List<String> crees = new ArrayList<>();
@@ -56,6 +57,7 @@ class StatistiquesIntegrationTest {
     @AfterEach
     void nettoyer() {
         if (boutique == null) return;
+        reglements.findAll().stream().filter(x -> boutique.equals(x.getStructureId())).forEach(reglements::delete);
         commandes.findByCodeStructure(boutique).forEach(commandes::delete);
         membres.findAll().stream().filter(m -> m.getUser() != null && crees.contains(m.getUser().getId())).forEach(membres::delete);
         crees.forEach(users::deleteById);
@@ -70,7 +72,7 @@ class StatistiquesIntegrationTest {
         membre(s, "Gérant", "Gérant", null);
 
         vendre(vendeur, 1000, j1, "Espèces");
-        vendre(vendeur, 3000, j1, "PENDING");      // à crédit
+        String credit = vendre(vendeur, 3000, j1, "PENDING");      // à crédit
         String annulee = vendre(vendeur, 500, j2, "Espèces");
         vendre(vendeur, 2000, j3, "Espèces");
         jdbc.update("update commands set status = 'CANCELLED' where id = ?", annulee);
@@ -85,7 +87,7 @@ class StatistiquesIntegrationTest {
         assertThat(tot.get("annulees").asLong()).isEqualTo(1);
         assertThat(tot.get("montantVentes").asDouble()).isEqualTo(4000.0);
         assertThat(tot.get("credit").asDouble()).isEqualTo(3000.0);
-        assertThat(tot.get("ristournes").asDouble()).isEqualTo(200.0); // 5 % de 4 000
+        assertThat(tot.get("ristournes").asDouble()).isEqualTo(50.0); // 5 % des 1 000 encaissés ; le crédit n'est pas réglé
         assertThat(r.get("serie").size()).isEqualTo(m.lengthOfMonth());
         assertThat(r.get("serie").get(3).get("periode").asText()).isEqualTo(j1.toString());
         assertThat(r.get("serie").get(3).get("valeurs").get("commandes").asLong()).isEqualTo(2);
@@ -115,6 +117,19 @@ class StatistiquesIntegrationTest {
         assertThat(ligne.get("valeurs").get("commandes").asLong()).isEqualTo(4);
         assertThat(ligne.get("membresDesactives").asLong()).isEqualTo(1);
         assertThat(r.get("totaux").get("commandes").asLong()).isGreaterThanOrEqualTo(4);
+
+        // Le crédit du mois M réglé aujourd'hui : sa ristourne (5 % de 3 000) compte aujourd'hui, pas dans le mois M
+        mvc.perform(put("/command/settle/" + credit).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amountPaid\":3000,\"paymentMethod\":\"Espèces\"}")).andExpect(status().isOk());
+        String auj = LocalDate.now().toString();
+        assertThat(stats(t, auj, auj, "JOUR", boutique).get("totaux").get("ristournes").asDouble()).isEqualTo(150.0);
+        assertThat(stats(t, m.atDay(1).toString(), m.atEndOfMonth().toString(), "JOUR", boutique)
+                .get("totaux").get("ristournes").asDouble()).isEqualTo(50.0);
+        JsonNode moisCourant = json.readTree(mvc.perform(get("/fidelite/" + boutique + "/ristournes"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        double duVendeur = 0;
+        for (JsonNode l : moisCourant) if (vendeur.getId().equals(l.path("userId").asText())) duVendeur = l.get("ristourne").asDouble();
+        assertThat(duVendeur).isEqualTo(150.0);
 
         // Période par jour trop longue : refusée ; sans jeton : refusé
         mvc.perform(get("/api/saas/plateforme/pokiboo/statistiques").header("Authorization", "Bearer " + t)
