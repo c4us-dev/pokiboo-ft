@@ -65,6 +65,12 @@ public class Command implements Serializable, Persistable<String> {
     private String annuleePar;
     private String annuleeParNom;
 
+    /** Dernière modification des articles : qui, quand, combien de fois. */
+    private String modifieePar;
+    private String modifieeParNom;
+    private LocalDateTime modifieeLe;
+    private Integer nombreModifications;
+
     @Version
     private Long version = 0L; // Initialisé à 0 pour forcer l'INSERT
 

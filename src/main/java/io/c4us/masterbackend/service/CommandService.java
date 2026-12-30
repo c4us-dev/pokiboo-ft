@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -262,6 +263,153 @@ public class CommandService {
         command.setStatus("CANCELLED");
         command.setLastUpdated(LocalDateTime.now());
         return commandRepo.save(command);
+    }
+
+    /**
+     * Qui peut modifier : tant que la commande n'est pas validée (non réglée, rien encaissé), sa vendeuse
+     * et le caissier (droit « Encaisser ») ; une fois validée, seul le caissier.
+     * Renvoie null si c'est permis, sinon la raison du refus.
+     */
+    public String refusModification(Command command, String userId) {
+        if ("CANCELLED".equals(command.getStatus())) return "Commande annulée : elle ne peut plus être modifiée.";
+        if (userId == null || userId.isBlank()) return "Mettez l'application à jour pour modifier une commande.";
+        if (parBusiness.peut(userId, command.getCodeStructure(), Fonctionnalite.CAISSE)) return null;
+        if (!userId.equals(command.getUserId())) return "Vous ne pouvez modifier que vos propres commandes.";
+        if (!nonValidee(command)) return "Commande déjà validée : seul le caissier peut la modifier.";
+        return null;
+    }
+
+    /**
+     * Modification des articles d'une commande. Les articles déjà présents gardent leur prix de vente,
+     * les nouveaux prennent le prix du catalogue. Le stock suit la différence.
+     * Commande validée : si le total monte, la différence reste à encaisser ; s'il baisse sous ce qui a été
+     * payé, l'excédent est rendu au client (enregistré comme un règlement négatif, ristourne et points
+     * retirés d'autant le jour du remboursement).
+     */
+    @Transactional
+    public Command modifier(String commandId, List<io.c4us.masterbackend.DTOs.CommandLineDTO> lignes, String userId) {
+        Command command = findCommandById(commandId);
+        String refus = refusModification(command, userId);
+        if (refus != null) throw new IllegalArgumentException(refus);
+        if (lignes == null || lignes.stream().noneMatch(l -> l.getQuantity() > 0))
+            throw new IllegalArgumentException("Une commande garde au moins un article : annulez-la plutôt.");
+        String business = command.getCodeStructure();
+
+        // Prix déjà pratiqués dans cette commande, par produit
+        Map<String, Double> prixVendus = new HashMap<>();
+        for (CommandLine l : command.getItems()) prixVendus.put(cleProduit(l.getProductId(), l.getProductName()), l.getUnitPrice());
+
+        // Quantités avant / après, par produit, pour le stock
+        Map<String, double[]> mouvements = new java.util.LinkedHashMap<>();
+        Map<String, String[]> noms = new HashMap<>();
+        for (CommandLine l : command.getItems()) {
+            String k = cleProduit(l.getProductId(), l.getProductName());
+            mouvements.computeIfAbsent(k, x -> new double[2])[0] += l.getQuantity();
+            noms.put(k, new String[] { l.getProductId(), l.getProductName() });
+        }
+
+        List<CommandLine> nouvelles = new ArrayList<>();
+        Map<String, CommandLine> parProduit = new java.util.LinkedHashMap<>();
+        for (var dto : lignes) {
+            if (dto.getQuantity() <= 0) continue;
+            String k = cleProduit(dto.getProductId(), dto.getProductName());
+            CommandLine existante = parProduit.get(k);
+            if (existante != null) { // même produit envoyé deux fois : quantités additionnées
+                existante.setQuantity(existante.getQuantity() + dto.getQuantity());
+            } else {
+                Double prix = prixVendus.get(k);
+                Optional<Product> produit = trouverProduit(dto.getProductId(), dto.getProductName(), business);
+                if (prix == null) {
+                    prix = produit.map(Product::getProductPrice).orElse(null);
+                    if (prix == null) throw new IllegalArgumentException("Produit introuvable : " + dto.getProductName());
+                }
+                CommandLine l = new CommandLine();
+                l.setProductId(produit.map(Product::getId).orElse(dto.getProductId()));
+                l.setProductName(produit.map(Product::getProductName).orElse(dto.getProductName()));
+                l.setQuantity(dto.getQuantity());
+                l.setUnitPrice(prix);
+                l.setCodeStructure(business);
+                parProduit.put(k, l);
+                nouvelles.add(l);
+                noms.putIfAbsent(k, new String[] { l.getProductId(), l.getProductName() });
+            }
+            mouvements.computeIfAbsent(k, x -> new double[2])[1] += dto.getQuantity();
+        }
+
+        // Stock : ce qui sort en plus est déduit, ce qui est retiré revient
+        mouvements.forEach((k, q) -> {
+            double ecart = q[1] - q[0];
+            if (ecart == 0) return;
+            String[] n = noms.get(k);
+            if (ecart > 0) {
+                updateStockAndCheckAlert(n[0], n[1], ecart, business);
+            } else {
+                trouverProduit(n[0], n[1], business).ifPresent(p -> {
+                    p.setProductQte(valeur(p.getProductQte()) - ecart);
+                    p.setLastUpdated(LocalDateTime.now());
+                    productRepo.save(p);
+                });
+            }
+        });
+
+        command.getItems().clear();
+        for (CommandLine l : nouvelles) command.addLigneCommande(l);
+
+        double total = nouvelles.stream().mapToDouble(l -> l.getQuantity() * l.getUnitPrice()).sum();
+        double paye = valeur(command.getTotalAmount());
+        if (total >= paye) {
+            command.setTotalCredit(total - paye);
+            command.setStatus(total - paye > 0 ? "PENDING" : "COMPLETED");
+        } else {
+            double rendu = paye - total;
+            command.setTotalAmount(total);
+            command.setTotalCredit(0.0);
+            command.setStatus("COMPLETED");
+            rembourser(command, rendu, userId);
+        }
+
+        AppUser auteur = utilisateurs.findById(userId).orElse(null);
+        command.setModifieePar(userId);
+        command.setModifieeParNom(auteur != null ? auteur.getUserName() : null);
+        command.setModifieeLe(LocalDateTime.now());
+        command.setNombreModifications((command.getNombreModifications() == null ? 0 : command.getNombreModifications()) + 1);
+        command.setLastUpdated(LocalDateTime.now());
+        return commandRepo.save(command);
+    }
+
+    private static String cleProduit(String productId, String productName) {
+        return productId != null && !productId.isBlank() ? "id:" + productId : "nom:" + (productName == null ? "" : productName.trim().toLowerCase());
+    }
+
+    /** Argent rendu au client : règlement négatif, ristourne et points retirés d'autant. */
+    private void rembourser(Command command, double montant, String parId) {
+        double r = Boolean.TRUE.equals(command.getRistourneSurEncaisse())
+                ? ristourneSur(montant, valeur(command.getTauxRistourne()))
+                : 0;
+        r = Math.min(r, valeur(command.getRistourne()));
+        if (r > 0) {
+            command.setRistourne(Math.round((valeur(command.getRistourne()) - r) * 100) / 100.0);
+            command.setRistourneReglements(Math.round((valeur(command.getRistourneReglements()) - r) * 100) / 100.0);
+        }
+        ReglementCommande remboursement = new ReglementCommande();
+        remboursement.setId(java.util.UUID.randomUUID().toString());
+        remboursement.setCommandId(command.getId());
+        remboursement.setStructureId(command.getCodeStructure());
+        remboursement.setVendeurId(command.getUserId());
+        remboursement.setVendeurNom(command.getUserName());
+        remboursement.setMontant(-montant);
+        remboursement.setRistourne(-r);
+        remboursement.setTauxRistourne(valeur(command.getTauxRistourne()));
+        remboursement.setRegleParId(parId);
+        remboursement.setDateReglement(LocalDateTime.now());
+        reglements.save(remboursement);
+
+        double points = Math.min(fidelite.points(command.getCodeStructure(), montant), valeur(command.getPointsAttribues()));
+        if (points > 0) {
+            fidelite.client(command.getCustomerNum(), command.getCustomerName(), command.getCodeStructure())
+                    .ifPresent(client -> fidelite.crediter(client, -points));
+            command.setPointsAttribues(valeur(command.getPointsAttribues()) - points);
+        }
     }
 
     public boolean collecteClient(String structureId) {
