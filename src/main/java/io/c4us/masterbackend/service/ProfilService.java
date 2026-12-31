@@ -39,6 +39,15 @@ public class ProfilService {
     public static final String GERANT = "Gérant";
     public static final String GESTIONNAIRE = "Gestionnaire de stock";
     public static final String VENTE = "Vente";
+    public static final String CAISSIER = "Caissier";
+    public static final String MANAGER = "Manager";
+
+    /** Encaisse et valide les commandes de l'équipe, annule une vente ; ne gère ni le stock ni le business. */
+    static final Set<Fonctionnalite> DROITS_CAISSIER =
+            EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, VENTE_ANNULER, STOCK_VOIR, MINI_TABLEAU_BORD);
+    /** Conduit l'activité (ventes, stock, catalogue, dépenses, chiffres, fidélité) sans l'équipe, la paie ni les réglages. */
+    static final Set<Fonctionnalite> DROITS_MANAGER = EnumSet.of(CAISSE, VENTE_CREDIT, VENTES_HISTORIQUE, VENTE_ANNULER,
+            STOCK_VOIR, STOCK, CATALOGUE, DEPENSES, TABLEAU_BORD, MINI_TABLEAU_BORD, FIDELITE);
 
     private static final Comparator<Profil> ORDRE = Comparator.comparingInt(Profil::getOrdre)
             .thenComparing(Profil::getNom, String.CASE_INSENSITIVE_ORDER);
@@ -185,6 +194,10 @@ public class ProfilService {
         } else {
             reprise = renommerProprietaire();
         }
+        // Profils ajoutés après le départ : créés s'ils manquent (le super-admin ajuste ensuite leurs droits ;
+        // pour ne plus le proposer, le désactiver plutôt que le supprimer)
+        ajouterSiAbsent(CAISSIER, "Encaisse et valide les commandes de l'équipe, annule une vente, consulte le stock.", DROITS_CAISSIER);
+        ajouterSiAbsent(MANAGER, "Ventes, stock, catalogue, dépenses, tableau de bord et fidélité ; sans l'équipe, la paie ni les réglages.", DROITS_MANAGER);
         // « Encaisser un crédit » fusionné dans « Encaisser » : code retiré des profils
         profils.findAll().forEach(p -> { if (p.getFonctionnalites().remove(ANCIEN_CREDIT_REGLER)) profils.save(p); });
         // Nouvelle fonctionnalité « Payer les salaires » : donnée une fois au Gérant (ensuite, le super-admin décide)
@@ -266,6 +279,8 @@ public class ProfilService {
         String p = profil.toLowerCase(Locale.ROOT);
         if (p.contains("super")) return PROPRIETAIRE;
         if (p.contains("gérant") || p.contains("gerant") || p.contains("admin")) return GERANT;
+        if (p.contains("caiss")) return CAISSIER;
+        if (p.contains("manager")) return MANAGER;
         if (p.contains("gestion") || p.contains("stock")) return GESTIONNAIRE;
         if (p.contains("vente") || p.contains("vendeur")) return VENTE;
         return null;
@@ -287,6 +302,12 @@ public class ProfilService {
         Optional<Profil> p = profils.findByNomIgnoreCase(nom.trim());
         if (nom.toLowerCase(Locale.ROOT).contains("super") || p.map(Profil::isSysteme).orElse(false)) return nomValide(GERANT);
         return nomValide(nom);
+    }
+
+    private void ajouterSiAbsent(String nom, String description, Set<Fonctionnalite> droits) {
+        if (profils.existsByNomIgnoreCase(nom)) return;
+        creerDepart(nom, description, false, profils.findAll().stream().mapToInt(Profil::getOrdre).max().orElse(0) + 1, droits);
+        log.info("Profil « {} » ajouté", nom);
     }
 
     private void creerDepart(String nom, String description, boolean systeme, int ordre, Set<Fonctionnalite> droits) {

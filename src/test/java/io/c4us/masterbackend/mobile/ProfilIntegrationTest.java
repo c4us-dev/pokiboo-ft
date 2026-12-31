@@ -76,6 +76,21 @@ class ProfilIntegrationTest {
     }
 
     @Test
+    void lesProfilsCaissierEtManagerSontProposesAvecLeursDroits() throws Exception {
+        JsonNode proposes = lire(mvc.perform(get("/profil")).andExpect(status().isOk()));
+        assertThat(proposes.findValuesAsText("nom")).contains("Caissier", "Manager");
+
+        JsonNode caissier = lire(mvc.perform(get("/profil/droits").param("profil", "caissier")).andExpect(status().isOk()));
+        assertThat(caissier.get("nom").asText()).isEqualTo("Caissier");
+        assertThat(codes(caissier)).containsExactlyInAnyOrder("CAISSE", "VENTE_CREDIT", "VENTES_HISTORIQUE", "VENTE_ANNULER",
+                "STOCK_VOIR", "MINI_TABLEAU_BORD");
+
+        JsonNode manager = lire(mvc.perform(get("/profil/droits").param("profil", "Manager")).andExpect(status().isOk()));
+        assertThat(codes(manager)).contains("CAISSE", "VENTE_ANNULER", "STOCK", "CATALOGUE", "DEPENSES", "TABLEAU_BORD", "FIDELITE")
+                .doesNotContain("EQUIPE", "PAIE", "REGLAGES", "MODES_PAIEMENT", "INFOS_CLIENTS", "BUSINESS");
+    }
+
+    @Test
     void leSuperAdminGereUnProfilEtLesDroitsSuiventALaConnexion() throws Exception {
         mvc.perform(get(ADMIN)).andExpect(status().isUnauthorized());
         String t = token();
