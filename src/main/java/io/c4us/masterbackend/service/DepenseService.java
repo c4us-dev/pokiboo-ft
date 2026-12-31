@@ -2,6 +2,8 @@ package io.c4us.masterbackend.service;
 
 import io.c4us.masterbackend.domain.Depense;
 import io.c4us.masterbackend.repo.DepenseRepo;
+import io.c4us.masterbackend.repo.ProductRepo;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -17,15 +19,25 @@ import java.util.TreeMap;
 public class DepenseService {
 
     private final DepenseRepo depenseRepository;
+    private final ProductRepo produits;
 
     public Depense saveDepense(Depense depense) {
         return depenseRepository.save(depense);
     }
 
+    @Transactional
     public void deleteDepense(Long id) {
         depenseRepository.findById(id).ifPresent(d -> {
             if (d.getPaiementSalaireId() != null)
                 throw new IllegalArgumentException("Cette dépense vient de la paie : annulez le paiement depuis l'écran Paie.");
+            // Perte annulée : la quantité revient en stock
+            if (PerteService.CATEGORIE_PERTES.equals(d.getCategorie()) && d.getProduitId() != null && d.getQuantitePerdue() != null) {
+                produits.findById(d.getProduitId()).ifPresent(p -> {
+                    p.setProductQte((p.getProductQte() == null ? 0 : p.getProductQte()) + d.getQuantitePerdue());
+                    p.setLastUpdated(java.time.LocalDateTime.now());
+                    produits.save(p);
+                });
+            }
         });
         depenseRepository.deleteById(id);
     }

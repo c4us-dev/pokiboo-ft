@@ -77,6 +77,11 @@ class ProfilIntegrationTest {
 
     @Test
     void lesProfilsCaissierEtManagerSontProposesAvecLeursDroits() throws Exception {
+        // recréés au démarrage avec leurs droits de départ (un autre test retire des droits à tous les profils)
+        for (String nom : List.of("Caissier", "Manager")) profils.findByNomIgnoreCase(nom).ifPresent(profils::delete);
+        profils.flush();
+        bootstrap.run(null);
+
         JsonNode proposes = lire(mvc.perform(get("/profil")).andExpect(status().isOk()));
         assertThat(proposes.findValuesAsText("nom")).contains("Caissier", "Manager");
 
