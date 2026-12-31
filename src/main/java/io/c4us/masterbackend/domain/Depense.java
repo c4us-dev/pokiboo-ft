@@ -28,10 +28,13 @@ public class Depense {
     private Date dateDepense;
     private String intitule;
     private String createdBy;
-    /** « SALAIRES » pour une dépense créée par la paie ; sinon vide. */
+    /** « SALAIRES » pour une dépense créée par la paie, « PERTES » pour une perte de stock ; sinon vide. */
     private String categorie;
     /** Paiement de salaire à l'origine de la dépense (elle s'annule depuis la Paie). */
     private String paiementSalaireId;
+    /** Perte de stock (catégorie « PERTES ») : produit et quantité retirés ; supprimer la dépense les remet en stock. */
+    private String produitId;
+    private Double quantitePerdue;
    @Version
     private Long version; //
 }

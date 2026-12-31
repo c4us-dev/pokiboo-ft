@@ -33,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 public class ProductRessource {
 
     private final ProductService productService;
+    private final io.c4us.masterbackend.service.PerteService perteService;
     private final io.c4us.masterbackend.securite.Acces acces;
 
     /**
@@ -136,6 +137,18 @@ public class ProductRessource {
     public ResponseEntity<List<Product>> getProductsByCategoryId(@PathVariable String categoryId) {
         acces.categorie(categoryId);
         return ResponseEntity.ok(productService.getAllProductByCat(categoryId));
+    }
+
+    /** Perte de stock : sort du stock et devient une dépense « PERTES ». */
+    @PostMapping("/perte")
+    public ResponseEntity<?> perte(@RequestBody io.c4us.masterbackend.service.PerteService.Perte perte) {
+        String userId = io.c4us.masterbackend.securite.Appelant.acteur(perte.userId());
+        acces.produit(perte.productId(), STOCK);
+        try {
+            return ResponseEntity.ok(perteService.enregistrer(perte, userId));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage(), "message", e.getMessage()));
+        }
     }
 
     @PostMapping("/update-stock")
