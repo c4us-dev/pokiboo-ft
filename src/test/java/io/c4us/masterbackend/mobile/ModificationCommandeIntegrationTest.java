@@ -52,6 +52,7 @@ class ModificationCommandeIntegrationTest {
     @Autowired CommandRepo commandes;
     @Autowired ProductRepo produits;
     @Autowired ReglementCommandeRepo reglements;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean JavaMailSender mailSender;
 
     private final List<String> crees = new ArrayList<>();
@@ -112,10 +113,33 @@ class ModificationCommandeIntegrationTest {
                     .andExpect(jsonPath("$.status").value("COMPLETED"))
                     .andExpect(jsonPath("$.totalAmount").value(2500.0))
                     .andExpect(jsonPath("$.totalCredit").value(0.0))
+                    .andExpect(jsonPath("$.montantARestituer").value(1500.0))
                     .andExpect(jsonPath("$.nombreModifications").value(4));
             assertThat(stock(biere)).isEqualTo(49);
             List<ReglementCommande> r = reglements.findAll().stream().filter(x -> cmd.equals(x.getCommandId())).toList();
             assertThat(r).extracting(ReglementCommande::getMontant).containsExactlyInAnyOrder(4000.0, -1500.0);
+
+            // il remet un soda : les 500 viennent de la somme pas encore rendue, rien à encaisser
+            modifier(cmd, caissier, List.of(ligne(biere, 1), ligne(soda, 4))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("COMPLETED"))
+                    .andExpect(jsonPath("$.totalAmount").value(3000.0))
+                    .andExpect(jsonPath("$.totalCredit").value(0.0))
+                    .andExpect(jsonPath("$.montantARestituer").value(1000.0));
+
+            // argent rendu : seul le caissier le confirme
+            restituer(cmd, vendeuse).andExpect(status().isBadRequest());
+            restituer(cmd, caissier).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.montantARestituer").value(0.0))
+                    .andExpect(jsonPath("$.restitueParNom").value(caissier.getUserName()));
+
+            // validée un jour précédent : plus modifiable, même par le caissier
+            jdbc.update("update commands set order_date = order_date - interval '1 day' where id = ?", cmd);
+            modifier(cmd, caissier, List.of(ligne(biere, 2))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Commande validée un jour précédent : elle ne peut plus être modifiée."));
+            // non validée d'un jour précédent : la vendeuse peut encore la modifier
+            String hier = commande(s, vendeuse, biere, 1);
+            jdbc.update("update commands set order_date = order_date - interval '1 day' where id = ?", hier);
+            modifier(hier, vendeuse, List.of(ligne(biere, 2))).andExpect(status().isOk());
 
             // annulée : plus modifiable par personne
             mvc.perform(put("/command/" + cmd + "/cancel").contentType(MediaType.APPLICATION_JSON)
@@ -129,6 +153,11 @@ class ModificationCommandeIntegrationTest {
             membres.findAll().stream().filter(m -> m.getUser() != null && crees.contains(m.getUser().getId())).forEach(membres::delete);
             crees.forEach(users::deleteById);
         }
+    }
+
+    private ResultActions restituer(String cmd, AppUser u) throws Exception {
+        return mvc.perform(put("/command/" + cmd + "/restitue").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("userId", u.getId()))));
     }
 
     private double stock(Product p) {

@@ -71,6 +71,12 @@ public class Command implements Serializable, Persistable<String> {
     private LocalDateTime modifieeLe;
     private Integer nombreModifications;
 
+    /** Argent à rendre au client après une modification qui a fait baisser une commande déjà payée. */
+    private Double montantARestituer;
+    private String restituePar;
+    private String restitueParNom;
+    private LocalDateTime restitueLe;
+
     @Version
     private Long version = 0L; // Initialisé à 0 pour forcer l'INSERT
 

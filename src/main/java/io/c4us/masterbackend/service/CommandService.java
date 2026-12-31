@@ -267,13 +267,18 @@ public class CommandService {
 
     /**
      * Qui peut modifier : tant que la commande n'est pas validée (non réglée, rien encaissé), sa vendeuse
-     * et le caissier (droit « Encaisser ») ; une fois validée, seul le caissier.
+     * et le caissier (droit « Encaisser ») ; une fois validée, seul le caissier, et le jour même de la vente.
      * Renvoie null si c'est permis, sinon la raison du refus.
      */
     public String refusModification(Command command, String userId) {
         if ("CANCELLED".equals(command.getStatus())) return "Commande annulée : elle ne peut plus être modifiée.";
         if (userId == null || userId.isBlank()) return "Mettez l'application à jour pour modifier une commande.";
-        if (parBusiness.peut(userId, command.getCodeStructure(), Fonctionnalite.CAISSE)) return null;
+        boolean caissier = parBusiness.peut(userId, command.getCodeStructure(), Fonctionnalite.CAISSE);
+        if (!nonValidee(command) && command.getOrderDate() != null
+                && !command.getOrderDate().toLocalDate().equals(LocalDate.now()))
+            return caissier ? "Commande validée un jour précédent : elle ne peut plus être modifiée."
+                    : "Commande déjà validée : seul le caissier peut la modifier.";
+        if (caissier) return null;
         if (!userId.equals(command.getUserId())) return "Vous ne pouvez modifier que vos propres commandes.";
         if (!nonValidee(command)) return "Commande déjà validée : seul le caissier peut la modifier.";
         return null;
@@ -357,14 +362,25 @@ public class CommandService {
 
         double total = nouvelles.stream().mapToDouble(l -> l.getQuantity() * l.getUnitPrice()).sum();
         double paye = valeur(command.getTotalAmount());
+        double dejaARendre = valeur(command.getMontantARestituer());
         if (total >= paye) {
-            command.setTotalCredit(total - paye);
-            command.setStatus(total - paye > 0 ? "PENDING" : "COMPLETED");
+            double manque = total - paye;
+            // Somme pas encore rendue au client : elle couvre d'abord la hausse
+            double compense = Math.min(manque, dejaARendre);
+            if (compense > 0) {
+                command.setTotalAmount(paye + compense);
+                command.setMontantARestituer(dejaARendre - compense);
+                enregistrerReglement(command, compense, userId);
+                manque -= compense;
+            }
+            command.setTotalCredit(manque);
+            command.setStatus(manque > 0 ? "PENDING" : "COMPLETED");
         } else {
             double rendu = paye - total;
             command.setTotalAmount(total);
             command.setTotalCredit(0.0);
             command.setStatus("COMPLETED");
+            command.setMontantARestituer(dejaARendre + rendu);
             rembourser(command, rendu, userId);
         }
 
@@ -373,6 +389,21 @@ public class CommandService {
         command.setModifieeParNom(auteur != null ? auteur.getUserName() : null);
         command.setModifieeLe(LocalDateTime.now());
         command.setNombreModifications((command.getNombreModifications() == null ? 0 : command.getNombreModifications()) + 1);
+        command.setLastUpdated(LocalDateTime.now());
+        return commandRepo.save(command);
+    }
+
+    /** Le caissier a rendu au client la somme due après une modification. */
+    @Transactional
+    public Command restituer(String commandId, String userId) {
+        Command command = findCommandById(commandId);
+        if (userId == null || !parBusiness.peut(userId, command.getCodeStructure(), Fonctionnalite.CAISSE))
+            throw new IllegalArgumentException("Seul le caissier peut confirmer que l'argent a été rendu.");
+        if (valeur(command.getMontantARestituer()) <= 0) return command;
+        command.setMontantARestituer(0.0);
+        command.setRestituePar(userId);
+        command.setRestitueParNom(utilisateurs.findById(userId).map(AppUser::getUserName).orElse(null));
+        command.setRestitueLe(LocalDateTime.now());
         command.setLastUpdated(LocalDateTime.now());
         return commandRepo.save(command);
     }
