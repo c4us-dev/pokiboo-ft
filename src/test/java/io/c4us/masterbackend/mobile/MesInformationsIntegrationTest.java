@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** « Mes informations » : nom librement ; numéro et e-mail (identifiants de connexion) avec le PIN, jamais ceux d'un autre compte. */
+/** « Mes informations » : nom librement ; e-mail avec le PIN, jamais celui d'un autre compte ; le numéro ne change pas. */
 @SpringBootTest(properties = {
         "app.superadmin.email=root@pokiboo.test",
         "app.superadmin.password=motdepasse-super-admin",
@@ -39,7 +39,7 @@ class MesInformationsIntegrationTest {
     @MockitoBean JavaMailSender mailSender;
 
     @Test
-    void laPersonneChangeSonNomPuisSonNumeroAvecSonPin() throws Exception {
+    void laPersonneChangeSonNomEtSonEmailMaisPasSonNumero() throws Exception {
         AppUser moi = compte("Awa", "4321", null);
         AppUser autre = compte("Autre", "1111", "autre-" + UUID.randomUUID().toString().substring(0, 6) + "@ex.com");
         try {
@@ -47,23 +47,21 @@ class MesInformationsIntegrationTest {
             envoyer(moi, "Awa Ouédraogo", moi.getUserPhone(), null, null).andExpect(status().isOk())
                     .andExpect(jsonPath("$.userName").value("Awa Ouédraogo"));
 
-            // numéro : PIN obligatoire et juste
-            String nouveau = numero();
-            envoyer(moi, "Awa Ouédraogo", nouveau, null, null).andExpect(status().isUnauthorized());
-            envoyer(moi, "Awa Ouédraogo", nouveau, null, "0000").andExpect(status().isUnauthorized());
+            // un numéro envoyé (ancienne version de l'application) est ignoré : le numéro ne change pas
+            envoyer(moi, "Awa Ouédraogo", numero(), null, "4321").andExpect(status().isOk())
+                    .andExpect(jsonPath("$.userPhone").value(moi.getUserPhone()));
             assertThat(users.findById(moi.getId()).orElseThrow().getUserPhone()).isEqualTo(moi.getUserPhone());
-            envoyer(moi, "Awa Ouédraogo", nouveau.substring(0, 2) + " " + nouveau.substring(2), null, "4321").andExpect(status().isOk());
-            assertThat(users.findById(moi.getId()).orElseThrow().getUserPhone()).isEqualTo(nouveau);
 
-            // numéro ou e-mail d'un autre compte : refusé
-            envoyer(moi, "Awa Ouédraogo", autre.getUserPhone(), null, "4321").andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value("Le numéro " + autre.getUserPhone() + " a déjà un compte Pokiboo."));
-            envoyer(moi, "Awa Ouédraogo", nouveau, autre.getUserEmail(), "4321").andExpect(status().isBadRequest());
+            // e-mail : PIN obligatoire et juste
+            String email = "awa-" + UUID.randomUUID().toString().substring(0, 6) + "@ex.com";
+            envoyer(moi, "Awa Ouédraogo", null, email, null).andExpect(status().isUnauthorized());
+            envoyer(moi, "Awa Ouédraogo", null, email, "0000").andExpect(status().isUnauthorized());
+            envoyer(moi, "Awa Ouédraogo", null, email, "4321").andExpect(status().isOk());
+            assertThat(users.findById(moi.getId()).orElseThrow().getUserEmail()).isEqualTo(email);
 
-            // e-mail libre avec le PIN ; nom vide refusé
-            envoyer(moi, "Awa Ouédraogo", nouveau, "awa-" + UUID.randomUUID().toString().substring(0, 6) + "@ex.com", "4321")
-                    .andExpect(status().isOk());
-            envoyer(moi, " ", nouveau, null, "4321").andExpect(status().isBadRequest());
+            // e-mail d'un autre compte : refusé ; nom vide refusé
+            envoyer(moi, "Awa Ouédraogo", null, autre.getUserEmail(), "4321").andExpect(status().isBadRequest());
+            envoyer(moi, " ", null, null, null).andExpect(status().isBadRequest());
         } finally {
             users.deleteAllById(List.of(moi.getId(), autre.getId()));
         }
@@ -72,7 +70,7 @@ class MesInformationsIntegrationTest {
     private ResultActions envoyer(AppUser u, String nom, String tel, String email, String pin) throws Exception {
         Map<String, Object> corps = new HashMap<>();
         corps.put("userName", nom);
-        corps.put("userPhone", tel);
+        if (tel != null) corps.put("userPhone", tel);
         corps.put("userEmail", email == null ? users.findById(u.getId()).orElseThrow().getUserEmail() : email);
         corps.put("pin", pin);
         return mvc.perform(put("/user/" + u.getId() + "/mes-informations").contentType(MediaType.APPLICATION_JSON)

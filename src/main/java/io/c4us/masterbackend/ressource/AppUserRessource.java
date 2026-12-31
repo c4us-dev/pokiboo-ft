@@ -342,7 +342,7 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
             if (corps.pin() == null || user.getUserPassword() == null || !passwordEncoder.matches(corps.pin(), user.getUserPassword())) {
                 if (echecPin(user) == 0) return tropDEssais(List.of(user));
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                        .body(Map.of("message", "Code PIN incorrect : il est demandé pour changer le numéro ou l'e-mail."));
+                        .body(Map.of("message", "Code PIN incorrect : il est demandé pour changer l'e-mail."));
             }
             reussitePin(user);
         }
