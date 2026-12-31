@@ -80,7 +80,7 @@ class MesInformationsIntegrationTest {
     }
 
     private static String numero() {
-        return "6" + String.valueOf(System.nanoTime()).substring(6, 13);
+        return "6" + String.format("%07d", Math.floorMod(System.nanoTime(), 10_000_000L));
     }
 
     private AppUser compte(String nom, String pin, String email) {
