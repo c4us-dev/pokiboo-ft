@@ -186,9 +186,10 @@ public class PaieService {
             Double salaire = salaire(userId, verses, m);
             double ristourne = r == null ? 0 : r.ristourne();
             double retenue = tropPercu(userId, u, m.minusMonths(1), REPORT_MAX_MOIS);
-            double du = arrondi(Math.max(0, valeur(salaire) + ristourne - retenue));
+            // Paie en francs entiers : pas de centimes impossibles à verser
+            double du = FideliteService.francs(Math.max(0, valeur(salaire) + ristourne - retenue));
             double verse = arrondi(verses.stream().mapToDouble(p -> valeur(p.getMontant())).sum());
-            double ecart = arrondi(valeur(salaire) + ristourne - retenue - verse);
+            double ecart = FideliteService.francs(valeur(salaire) + ristourne - retenue - verse);
             double reste = Math.max(0, ecart), trop = Math.max(0, -ecart);
             String statut = du <= 0 && verse == 0 ? RIEN : reste <= 0.01 ? PAYE : verse > 0 ? PARTIEL : A_PAYER;
             String nom = u != null ? u.getUserName() : r != null ? r.userName() : verses.isEmpty() ? userId : verses.get(0).getUserName();
