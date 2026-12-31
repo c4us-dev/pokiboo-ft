@@ -328,6 +328,31 @@ public ResponseEntity<List<AppUserDTO>> getUsersByStructure(@PathVariable String
         return dans;
     }
 
+    /**
+     * « Mes informations » : la personne elle-même change son nom, son e-mail ou son numéro (valables dans
+     * tous ses business). Le numéro et l'e-mail servent à se connecter : les changer demande son code PIN.
+     */
+    @PutMapping("/{id}/mes-informations")
+    public ResponseEntity<?> mesInformations(@PathVariable String id, @RequestBody AppUserService.MesInformations corps) {
+        io.c4us.masterbackend.securite.Appelant.exigerSoiMeme(id);
+        AppUser user = appUserRepo.findById(id).orElse(null);
+        if (user == null) return ResponseEntity.notFound().build();
+        if (appUserService.identifiantChange(user, corps)) {
+            if (bloque(user)) return tropDEssais(List.of(user));
+            if (corps.pin() == null || user.getUserPassword() == null || !passwordEncoder.matches(corps.pin(), user.getUserPassword())) {
+                if (echecPin(user) == 0) return tropDEssais(List.of(user));
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("message", "Code PIN incorrect : il est demandé pour changer le numéro ou l'e-mail."));
+            }
+            reussitePin(user);
+        }
+        try {
+            return ResponseEntity.ok(appUserService.convertToDTO(appUserService.mesInformations(id, corps)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
     /** Changement de PIN depuis l'application : l'ancien PIN est obligatoire. */
     @PatchMapping("/reset-password/{id}")
     public ResponseEntity<?> resetPassword(@PathVariable String id, @RequestBody Map<String, String> request) {

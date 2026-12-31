@@ -324,6 +324,48 @@ public List<AppUserDTO> getAllUsersByStructure(String structureId) {
         return appUserRepo.save(user);
     }
 
+    public record MesInformations(String userName, String userEmail, String userPhone, String pin) {}
+
+    /** Ce qui change dans « Mes informations » : le numéro ou l'e-mail (identifiants de connexion) demandent le PIN. */
+    public boolean identifiantChange(AppUser user, MesInformations m) {
+        String tel = m.userPhone() == null ? null : texte(m.userPhone().replace(" ", ""));
+        String email = texte(m.userEmail());
+        return (tel != null && !tel.equals(user.getUserPhone()))
+                || !java.util.Objects.equals(email, texte(user.getUserEmail()));
+    }
+
+    /**
+     * La personne modifie elle-même son nom, son e-mail et son numéro, valables dans tous ses business.
+     * Un numéro ou un e-mail déjà pris par un autre compte est refusé.
+     */
+    public AppUser mesInformations(String id, MesInformations m) {
+        AppUser user = appUserRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("Utilisateur non trouvé"));
+        String nom = texte(m.userName());
+        String tel = m.userPhone() == null ? null : texte(m.userPhone().replace(" ", ""));
+        String email = texte(m.userEmail());
+        if (nom == null) throw new IllegalArgumentException("Indiquez votre nom.");
+        if (nom.length() > 80) throw new IllegalArgumentException("Nom trop long (80 caractères au plus).");
+        if (tel == null) throw new IllegalArgumentException("Indiquez votre numéro de téléphone.");
+        if (!tel.matches("\\+?[0-9]{8,15}")) throw new IllegalArgumentException("Numéro de téléphone invalide.");
+        if (email != null && !email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw new IllegalArgumentException("Adresse e-mail invalide.");
+        if (!tel.equals(user.getUserPhone()) && appUserRepo.findAllByUserPhone(tel).stream()
+                .anyMatch(u -> !u.getId().equals(id) && !Boolean.TRUE.equals(u.getDeleted()))) {
+            throw new IllegalArgumentException("Le numéro " + tel + " a déjà un compte Pokiboo.");
+        }
+        if (email != null && !email.equalsIgnoreCase(String.valueOf(user.getUserEmail())) && appUserRepo.findAllByUserEmail(email).stream()
+                .anyMatch(u -> !u.getId().equals(id) && !Boolean.TRUE.equals(u.getDeleted()))) {
+            throw new IllegalArgumentException("L'adresse " + email + " est déjà utilisée par un autre compte.");
+        }
+        user.setUserName(nom);
+        user.setUserPhone(tel);
+        user.setUserEmail(email);
+        return appUserRepo.save(user);
+    }
+
+    private static String texte(String v) {
+        return v == null || v.trim().isEmpty() ? null : v.trim();
+    }
+
     public void disableUser(String id) {
         AppUser user = appUserRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
