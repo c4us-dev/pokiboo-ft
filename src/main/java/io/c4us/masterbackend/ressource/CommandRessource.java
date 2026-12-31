@@ -140,7 +140,26 @@ public class CommandRessource {
         return ResponseEntity.ok(updatedCommand);
     }
 
-    @PutMapping("/settle/{id}")
+    /** Articles modifiés : la vendeuse tant que la commande n'est pas validée, le caissier toujours. */
+    @PutMapping("/{id}/modifier")
+    public ResponseEntity<Command> modifierCommande(@PathVariable String id, @RequestBody CommandDto corps) {
+        String userId = io.c4us.masterbackend.securite.Appelant.acteur(corps.getUserId());
+        acces.commande(id);
+        acces.abonnementDeCommande(id);
+        return ResponseEntity.ok(commandService.modifier(id, corps.getItems(), userId));
+    }
+
+        /** Le caissier confirme avoir rendu au client la somme due après une modification. */
+    @PutMapping("/{id}/restitue")
+    public ResponseEntity<Command> restituer(@PathVariable String id,
+            @RequestBody(required = false) java.util.Map<String, String> corps) {
+        String userId = io.c4us.masterbackend.securite.Appelant.acteur(corps == null ? null : corps.get("userId"));
+        acces.commande(id);
+        acces.abonnementDeCommande(id);
+        return ResponseEntity.ok(commandService.restituer(id, userId));
+    }
+
+        @PutMapping("/settle/{id}")
     public ResponseEntity<Command> settleCredit(@PathVariable String id, @RequestBody SettleCreditDto dto) {
         acces.commande(id);
         acces.abonnementDeCommande(id);
