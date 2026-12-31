@@ -196,7 +196,7 @@ public class FideliteService {
                     : liste.stream().map(Command::getUserName).filter(n -> n != null && !n.isBlank())
                             .reduce((x, y) -> y).orElse(userId.isEmpty() ? "Vendeur inconnu" : userId);
             double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
-            double ristourne = arrondi(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
+            double ristourne = francs(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
                     + desReglements.getOrDefault(userId, 0.0));
             // salaire de base dans ce business (un ancien membre n'en a plus)
             Double salaire = liens.containsKey(userId) ? parBusiness.salaire(liens.get(userId))
@@ -229,7 +229,7 @@ public class FideliteService {
         LocalDateTime t0 = m.atDay(1).atStartOfDay(), t1 = m.plusMonths(1).atDay(1).atStartOfDay();
         List<Command> liste = ventes.ventesDuVendeur(userId, t0, t1);
         double montant = liste.stream().mapToDouble(v -> valeur(v.getTotalAmount()) + valeur(v.getTotalCredit())).sum();
-        double ristourne = arrondi(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
+        double ristourne = francs(liste.stream().mapToDouble(Command::ristourneALaVente).sum()
                 + reglements.reglementsDuVendeur(userId, t0, t1).stream().mapToDouble(r -> valeur(r.getRistourne())).sum());
         String profil = u.getUserProfile();
         Double salaire;
@@ -249,6 +249,14 @@ public class FideliteService {
 
     private static double arrondi(double d) {
         return Math.round(d * 100) / 100.0;
+    }
+
+    /**
+     * Ristourne du mois en francs entiers (le franc CFA n'a pas de centimes) : 95,60 F devient 96 F.
+     * Sans cela, l'écran affichait 96 F mais refusait de payer plus de 95,60 F, et 0,60 F restait dû.
+     */
+    static double francs(double d) {
+        return Math.round(d);
     }
 
     // --- Outils

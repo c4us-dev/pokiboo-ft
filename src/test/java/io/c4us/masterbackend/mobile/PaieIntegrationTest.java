@@ -154,6 +154,24 @@ class PaieIntegrationTest {
 
     // ---
 
+    @Test
+    void laRistourneSePaieEnFrancsEntiers() throws Exception {
+        Structure s = boutique();
+        AppUser gerant = membre(s, "Gérante", "Gérant", null);
+        AppUser awa = membre(s, "Awa", "Vente", null);
+        String mois = YearMonth.now().toString();
+        vendre(awa, 1_912, LocalDate.now());   // 5 % = 95,60 F
+
+        JsonNode l = ligne(paie(mois), awa);
+        assertThat(l.get("ristourne").asDouble()).isEqualTo(96.0);
+        assertThat(l.get("reste").asDouble()).isEqualTo(96.0);
+        // 96 F se paient d'un coup, sans 0,60 F qui resteraient dus
+        payer(awa, mois, 96, gerant).andExpect(status().isCreated());
+        l = ligne(paie(mois), awa);
+        assertThat(l.get("reste").asDouble()).isZero();
+        assertThat(l.get("statut").asText()).isEqualTo("PAYE");
+    }
+
     private Structure boutique() throws Exception {
         Structure s = new Structure();
         s.setNomStructure("Boutique paie " + UUID.randomUUID());
